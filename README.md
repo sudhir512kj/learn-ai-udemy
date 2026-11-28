@@ -51,6 +51,7 @@ An AI-powered learning platform for Database Management Systems. Built with Lang
 │  is_sql_submission()?  ────────┼──► evaluate_student_sql()
 │                        ────────┼──► analyze_query_plan()    ──► PostgreSQL
 │  is_hint_request()?    ────────┼──► serve hint from session state
+│  pending_sql_approval? ────────┼──► Approve/Reject banner
 │  else                  ────────┼──► invoke_agent()
 │  on SQL error          ────────┼──► diagnose_sql_error (via agent)
 │  on workbook complete  ────────┼──► track_learning_progress()
@@ -69,7 +70,9 @@ An AI-powered learning platform for Database Management Systems. Built with Lang
 │  ├── compare_sql_approaches  ──► GPT-4o-mini                 │
 │  ├── diagnose_sql_error      ──► GPT-4o-mini                 │
 │  ├── generate_schema_diagram ──► GPT-4o-mini                 │
-│  └── generate_flashcards     ──► GPT-4o-mini                 │
+│  ├── generate_flashcards     ──► GPT-4o-mini                 │
+│  ├── query_postgres          ──► PostgreSQL (read-only)       │
+│  └── execute_postgres        ──► Human-in-the-loop approval   │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -82,7 +85,7 @@ learn-ai-udemy/
 ├── apps/
 │   ├── dbms_assistant/
 │   │   ├── config.py        # PG_CONFIG, VECTOR_STORE_DIR, SYSTEM_PROMPT
-│   │   ├── tools.py         # All @tool decorated agent functions
+│   │   ├── tools.py         # All @tool decorated agent functions (10 tools)
 │   │   ├── evaluator.py     # evaluate_student_sql, analyze_query_plan, track_learning_progress
 │   │   ├── routing.py       # is_sql_submission, is_hint_request
 │   │   ├── agent.py         # build_agent, invoke_agent (LangGraph ReAct)
@@ -132,6 +135,9 @@ learn-ai-udemy/
 | Flashcards | 5 term→definition cards for any DBMS topic |
 | Learning Progress | Personalized summary of mastered concepts and weak areas at workbook completion |
 | Conversation Memory | LangGraph MemorySaver maintains context per session thread |
+| Multi-Session | Multiple independent named sessions per browser tab, switchable from sidebar |
+| Live DB Queries | Agent can query real Postgres schema and data via `query_postgres` |
+| Human-in-the-Loop | Mutating SQL (INSERT/UPDATE/DELETE/CREATE etc.) requires user approval before execution |
 
 ---
 
@@ -359,14 +365,17 @@ pytest tests/ -v
 
 | Key | Type | Description |
 |---|---|---|
+| `sessions` | `dict` | All named sessions: `{name: {messages, thread_id, ...}}` |
+| `active_session` | `str` | Name of the currently active session |
 | `messages` | `list[HumanMessage \| AIMessage]` | Chat history for UI rendering |
-| `thread_id` | `str` | LangGraph MemorySaver thread identifier |
+| `thread_id` | `str` | LangGraph MemorySaver thread identifier for the active session |
 | `active_workbook` | `dict` | Full workbook including `expected_sql` and `hints` |
 | `current_step` | `int` | 0-based index of the current workbook step |
 | `hint_level` | `int` | Number of hints revealed for the current step |
 | `attempts` | `int` | Number of SQL submissions for the current step |
 | `step_results` | `list[dict]` | Per-step result: `{correct, attempts, hints_used}` |
 | `pending_input` | `str` | Starter prompt clicked — consumed on next rerun |
+| `pending_sql_approval` | `str` | Mutating SQL awaiting human approval |
 
 ---
 

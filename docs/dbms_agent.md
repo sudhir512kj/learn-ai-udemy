@@ -161,6 +161,12 @@ Produces a text-based ERD from CREATE TABLE SQL showing columns, data types, PKs
 #### `generate_flashcards(topic)`
 Generates 5 flashcard pairs (term → definition + example) for any DBMS topic, progressively more nuanced. Suggested when a student wants to review or memorize key concepts.
 
+#### `query_postgres(sql)`
+Runs a read-only SELECT or introspection query against the connected PostgreSQL database. Used to inspect live table schemas, list tables, check existing data, and run any SELECT the user requests. Redirects mutating SQL to `execute_postgres`.
+
+#### `execute_postgres(sql)`
+Requests human approval to run a mutating SQL statement. Returns a `PENDING_APPROVAL:` sentinel string — the SQL is held in `st.session_state.pending_sql_approval` and displayed in an approval banner above the chat input. Never executes SQL directly.
+
 ---
 
 ### UI-Layer Functions (not agent tools)
@@ -321,14 +327,17 @@ user_input
 
 | Key | Type | Description |
 |---|---|---|
+| `sessions` | `dict` | All named sessions: `{name: {messages, thread_id, ...}}` |
+| `active_session` | `str` | Name of the currently active session |
 | `messages` | `list[HumanMessage \| AIMessage]` | Chat history for UI rendering |
-| `thread_id` | `str` | LangGraph MemorySaver thread identifier |
+| `thread_id` | `str` | LangGraph MemorySaver thread identifier for the active session |
 | `active_workbook` | `dict` | Full workbook including `expected_sql` and `hints` |
 | `current_step` | `int` | 0-based index of the current workbook step |
 | `hint_level` | `int` | Number of hints revealed for the current step |
 | `attempts` | `int` | Number of SQL submissions for the current step |
 | `step_results` | `list[dict]` | Per-step result: `{correct, attempts, hints_used}` |
 | `pending_input` | `str` | Starter prompt clicked — consumed on next rerun |
+| `pending_sql_approval` | `str` | Mutating SQL awaiting human approval (set by `execute_postgres` sentinel detection) |
 
 ---
 
@@ -441,6 +450,31 @@ This appends new chunks to the existing Chroma vector store without rebuilding f
 
 ### Why are evaluation functions not agent tools?
 When a `@tool` function writes to `st.session_state`, LangGraph's `MemorySaver` replays the tool call on the next Streamlit rerun. This causes a `ValueError: Found AIMessages with tool_calls that do not have a corresponding ToolMessage` because the replayed tool call has no matching response in the new message thread. Moving all Postgres and session state access to plain UI-layer functions eliminates this entirely.
+
+### Why does `execute_postgres` return a sentinel string instead of writing to session state?
+LangGraph runs tools in a background thread that has no Streamlit `ScriptRunContext`. Any
+`st.session_state` write from inside a tool is silently dropped. The sentinel string
+`PENDING_APPROVAL:<sql>` is returned to the main thread via the tool result, where
+`invoke_agent()` detects it and sets session state safely.
+
+### Why does `invoke_agent` scan only new messages for PENDING_APPROVAL?
+LangGraph `MemorySaver` keeps the full message history per `thread_id`. Scanning all
+messages would re-detect old `PENDING_APPROVAL` ToolMessages from previous turns and
+re-show the approval banner on every subsequent prompt. Snapshotting `before_count` before
+invoking and slicing `messages[before_count:]` limits detection to the current turn only.
+
+### Why use `update_state` instead of `invoke` in `notify_agent_approval`?
+Calling `agent.invoke()` with the approval result triggers a full ReAct loop. The agent
+sees the result and decides to call `execute_postgres` again as a follow-up action, creating
+an infinite approval loop. `agent.update_state()` writes directly to the MemorySaver
+checkpoint without invoking the LLM.
+
+### Why are sessions in-memory only?
+The current multi-session implementation stores all session data in `st.session_state`,
+which is per-browser-tab and lost on refresh. For persistent multi-user sessions, sessions
+would need to be stored in PostgreSQL keyed by a stable user identifier (email from OAuth,
+or a username hash). The `thread_id` pattern `user_id:session_id` would isolate LangGraph
+memory per user.
 
 ### Why is `expected_sql` never sent to the agent?
 The agent uses `MemorySaver` which persists the full message history per `thread_id`. If `expected_sql` were included in any message, it would be visible in the conversation history and the agent could inadvertently reveal it. Storing it only in `st.session_state` keeps it completely out of the LLM context.

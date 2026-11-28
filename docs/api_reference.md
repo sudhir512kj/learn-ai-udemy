@@ -44,6 +44,8 @@ Multi-line string injected as the agent's system prompt in `build_agent()`. Cont
 - Tool inventory with one-line descriptions of each tool
 - Behavioral guidelines (when to use each tool, what to never reveal, how to handle errors)
 - Out-of-scope rejection instruction
+- Rule requiring `query_postgres` before any mutating SQL to fetch live schema
+- Rule requiring `query_postgres` to gather full db context before any task
 
 The agent reads tool docstrings to decide *how* to call tools, but reads `SYSTEM_PROMPT` to decide *when* to call them and how to behave overall.
 
@@ -273,6 +275,41 @@ Returns `"Failed to generate workbook: <error>"` if the LLM response is not vali
 
 **JSON parsing**
 Strips markdown code fences (` ```json ... ``` `) before parsing. This handles LLMs that wrap JSON in fences despite being instructed not to.
+
+---
+
+### `query_postgres(sql)`
+```python
+@tool
+def query_postgres(sql: str) -> str
+```
+Runs a read-only SELECT or introspection query against the connected PostgreSQL database.
+
+**Returns** ASCII table with row count footer, or an error string.
+
+**Mutating SQL guard**: if `sql` matches `_MUTATING` regex, returns a redirect message to use `execute_postgres` instead.
+
+**When the agent calls it**: before any INSERT/UPDATE/DELETE to fetch exact column names and data types; before any database task to understand current state.
+
+---
+
+### `execute_postgres(sql)`
+```python
+@tool
+def execute_postgres(sql: str) -> str
+```
+Requests human approval to run a mutating SQL statement. The SQL is **not executed** — returns a sentinel string for `ui.py` to detect.
+
+**Returns**
+```
+PENDING_APPROVAL:<sql>
+The above SQL requires your approval. Please approve or reject it in the UI.
+```
+
+Does NOT write to `st.session_state` — tools run in a background thread with no Streamlit `ScriptRunContext`. The sentinel is detected by `invoke_agent()` on the main thread.
+
+---
+
 
 ---
 
@@ -526,16 +563,17 @@ Builds and caches the LangGraph ReAct agent. Called once per process lifetime.
 
 ### `invoke_agent(user_message, thread_id)`
 ```python
-def invoke_agent(user_message: str, thread_id: str) -> str
+def invoke_agent(user_message: str, thread_id: str) -> tuple[str, str | None]
 ```
-Invokes the agent with a user message and returns the final response.
+Invokes the agent and returns the final response plus any pending SQL.
 
 **Parameters**
-- `user_message` — the message to send (may be raw user input or a structured evaluation result message constructed by `ui.py`)
-- `thread_id` — LangGraph MemorySaver key; all messages with the same `thread_id` share conversation history
+- `user_message` — the message to send
+- `thread_id` — LangGraph MemorySaver key
 
-**Returns**
-The content of the last `AIMessage` that has no `tool_calls`. This skips intermediate tool-invocation messages and returns only the final human-readable response.
+**Returns** `(response, pending_sql)` where `pending_sql` is the SQL string if
+`execute_postgres` was called this turn, else `None`. Only scans messages added in the
+current invocation (uses `before_count` snapshot) to prevent stale re-triggers.
 
 **Raises** `StopIteration` if no qualifying `AIMessage` is found (caught in `ui.py`).
 
@@ -547,12 +585,26 @@ result = agent.invoke({"messages": [HumanMessage(content=user_message)]}, config
 
 ---
 
+### `notify_agent_approval(result_message, thread_id)`
+```python
+def notify_agent_approval(result_message: str, thread_id: str) -> None
+```
+Injects the approval/rejection outcome into the agent memory without triggering a new LLM call.
+
+Uses `agent.update_state()` not `agent.invoke()` — writes a `HumanMessage` directly into the
+MemorySaver checkpoint so the agent knows the action completed, without starting a new ReAct
+loop that could trigger another `execute_postgres` call.
+
+
+---
+
 ## `ui.py`
 
 Entry point — run with `streamlit run apps/dbms_assistant/ui.py`. Not importable as a module (Streamlit executes it as a script). No public functions.
 
 ### Sidebar rendering
 Runs unconditionally on every rerun. Reads `st.session_state` to render:
+- **Session switcher**: dropdown of all named sessions + New Session button. Switching calls `_switch_session()` which saves current state and loads the selected session.
 - Progress bar: `completed / total` steps
 - Per-step status icons (✅ correct, ❌ incorrect, 🔵 current, ⬜ pending)
 - Current problem statement and query type

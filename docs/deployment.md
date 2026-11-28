@@ -284,6 +284,69 @@ For local development, set these in `.env` at the project root. `load_dotenv()` 
 
 ---
 
+## User and Session Management
+
+The current implementation stores all session data in `st.session_state` (in-memory, per
+browser tab). For a multi-user production deployment, sessions need to be persisted.
+
+### Recommended approach: PostgreSQL-backed sessions + Streamlit OAuth
+
+**Step 1 — Add auth** (Streamlit 1.41+):
+```toml
+# .streamlit/secrets.toml
+[auth]
+redirect_uri = "https://your-app.com/oauth2callback"
+cookie_secret = "<random-32-char-secret>"
+
+[auth.google]
+client_id = "<google-client-id>"
+client_secret = "<google-client-secret>"
+```
+
+```python
+# ui.py — add at the top after set_page_config
+if not st.experimental_user.is_logged_in:
+    st.login()
+    st.stop()
+user_id = st.experimental_user.email
+```
+
+**Step 2 — Add session persistence schema**:
+```sql
+CREATE TABLE agent_sessions (
+    session_id  TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    thread_id   TEXT UNIQUE NOT NULL,
+    messages    JSONB DEFAULT '[]',
+    workbook_state JSONB DEFAULT '{}',
+    created_at  TIMESTAMP DEFAULT NOW(),
+    updated_at  TIMESTAMP DEFAULT NOW()
+);
+CREATE INDEX ON agent_sessions(user_id);
+```
+
+**Step 3 — Key LangGraph threads by user**:
+```python
+thread_id = f"{user_id}:{session_id}"  # e.g. "user@gmail.com:abc123"
+```
+
+This guarantees LangGraph MemorySaver threads are never shared between users.
+
+**Step 4 — Load/save sessions from PG** instead of `st.session_state.sessions`.
+
+### Options summary
+
+| Option | Auth | Persistence | Complexity |
+|---|---|---|---|
+| Current (in-memory) | None | Lost on refresh | None |
+| Username form + PG | Self-managed | PostgreSQL | Low |
+| Streamlit OAuth + PG | Google/GitHub | PostgreSQL | Medium |
+| Auth0/Cognito + PG | Enterprise | PostgreSQL | High |
+
+---
+
+
 ## CI/CD Pipeline
 
 The GitHub Actions setup has 4 workflows:

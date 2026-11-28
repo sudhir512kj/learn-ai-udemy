@@ -326,7 +326,7 @@ Tests 3 non-hint strings: SQL query, conceptual question, workbook request.
 ### `TestInvokeAgent`
 
 **`test_returns_last_ai_message`**
-Patches `build_agent` to return a mock agent whose `.invoke()` returns a message list with one `HumanMessage` and one `AIMessage`. Verifies the `AIMessage` content is returned.
+Patches `build_agent` to return a mock agent whose `.invoke()` returns a message list with one `HumanMessage` and one `AIMessage`. Verifies the `AIMessage` content is returned as the first element of the tuple and `pending_sql` is `None`.
 
 **`test_skips_tool_call_messages`**
 Creates an `AIMessage` with `tool_calls` set (simulating a mid-ReAct tool invocation) followed by a clean `AIMessage`. Verifies only the clean message content is returned:

@@ -105,14 +105,20 @@ Streamlit reruns the entire script on every interaction. State is preserved acro
 
 ```
 st.session_state
-├── messages          — chat history (HumanMessage | AIMessage list)
-├── thread_id         — LangGraph MemorySaver key ("dbms-session-1")
-├── active_workbook   — full workbook dict (schema, seed, steps with expected_sql + hints)
-├── current_step      — 0-based index into workbook["steps"]
-├── hint_level        — hints revealed for current step (0–3)
-├── attempts          — SQL submissions for current step
-├── step_results      — [{correct, attempts, hints_used}, ...] per completed step
-└── pending_input     — starter prompt clicked, consumed on next rerun
+├── sessions             — dict of {name: session_data} for all named sessions
+├── active_session       — name of the currently active session
+├── messages             — chat history for the active session (HumanMessage | AIMessage list)
+├── thread_id            — LangGraph MemorySaver key for the active session
+├── active_workbook      — full workbook dict (schema, seed, steps with expected_sql + hints)
+├── current_step         — 0-based index into workbook["steps"]
+├── hint_level           — hints revealed for current step (0–3)
+├── attempts             — SQL submissions for current step
+├── step_results         — [{correct, attempts, hints_used}, ...] per completed step
+├── pending_input        — starter prompt clicked, consumed on next rerun
+└── pending_sql_approval — mutating SQL awaiting human approval
+
+Each entry in `sessions` stores the same keys for that session. `_save_session()` persists
+top-level keys back into `sessions[name]`; `_load_session()` restores them when switching.
 ```
 
 The LangGraph `MemorySaver` maintains a separate message history keyed by `thread_id`. This is the agent's conversation memory — it includes all `HumanMessage`, `AIMessage`, and `ToolMessage` objects from the LangGraph perspective. The `st.session_state.messages` list is a parallel structure used only for UI rendering.
@@ -167,18 +173,148 @@ LLM decides: answer directly OR call a tool
     └── answer directly → AIMessage (no tool_calls) → returned to UI
 ```
 
-`invoke_agent()` extracts the last `AIMessage` with no `tool_calls` from the result:
+`invoke_agent()` returns a `tuple[str, str | None]` — the final response and any pending SQL:
 
 ```python
-return next(
-    msg.content for msg in reversed(result["messages"])
-    if isinstance(msg, AIMessage) and not msg.tool_calls
+# Snapshot message count before invocation
+before_count = len(agent.get_state(config).values.get("messages", []))
+result = agent.invoke(...)
+new_messages = result["messages"][before_count:]
+
+# Scan only NEW ToolMessages for PENDING_APPROVAL sentinel
+pending_sql = next(
+    (msg.content[len(PENDING_APPROVAL_PREFIX):].split("\n")[0].strip()
+     for msg in new_messages
+     if isinstance(msg, ToolMessage) and msg.content.startswith(PENDING_APPROVAL_PREFIX)),
+    None
 )
 ```
 
-This skips intermediate tool-call messages and returns only the final human-readable response.
+Scanning only `new_messages` (not the full thread history) prevents old `PENDING_APPROVAL`
+ToolMessages from re-triggering the approval banner on subsequent prompts.
 
 ---
+
+## Human-in-the-Loop SQL Approval
+
+Mutating SQL (INSERT, UPDATE, DELETE, DROP, CREATE, ALTER, TRUNCATE) requires explicit user
+approval before execution. The `execute_postgres` tool returns a sentinel string instead of
+writing to `st.session_state` directly (tools run in a background thread with no Streamlit
+`ScriptRunContext` — writes are silently dropped).
+
+```
+Agent calls execute_postgres
+        │
+        ▼
+tool returns: "PENDING_APPROVAL:<sql>\n..."
+        │
+        ▼
+invoke_agent() detects sentinel in new ToolMessages only
+        │
+        ▼
+ui.py sets st.session_state.pending_sql_approval (main thread)
+        │
+        ▼
+st.rerun() → approval banner renders above chat input
+  ⚠️ warning + SQL code block + [✅ Approve & Run] [❌ Reject]
+        │
+   ┌────┴────┐
+approve    reject
+   │           │
+psycopg2   clear state
+execute
+   │
+notify_agent_approval()
+  → agent.update_state() only (no LLM call)
+```
+
+`notify_agent_approval()` uses `agent.update_state()` not `agent.invoke()` — writing directly
+to MemorySaver without triggering a new ReAct loop prevents the agent from calling
+`execute_postgres` again as a follow-up action.
+
+Approval buttons use `on_click` callbacks per Streamlit button docs — callbacks run before
+the script reruns, ensuring session state is correct when the banner check at the top executes.
+
+---
+
+## Multi-Session Support
+
+The app supports multiple independent named sessions per browser tab. Each session has its own
+`thread_id` (isolated LangGraph MemorySaver thread), `messages`, workbook state, and
+`pending_sql_approval`. The sidebar shows a dropdown and a ➕ New Session button.
+
+Session management functions in `ui.py`:
+
+| Function | Purpose |
+|---|---|
+| `_default_session(name)` | Creates a fresh session dict with a new uuid-based `thread_id` |
+| `_load_session(name)` | Copies `sessions[name]` keys into `st.session_state` top-level |
+| `_save_session(name)` | Copies top-level keys back into `sessions[name]` |
+| `_switch_session(name)` | Save current + load new |
+| `_new_session()` | Create Session N, switch to it |
+
+Sessions are in-memory only — lost on page refresh or server restart. For persistent
+multi-user sessions, see the deployment guide.
+
+---
+
+
+## Human-in-the-Loop SQL Approval
+
+Mutating SQL requires explicit user approval before execution. The `execute_postgres` tool
+returns a sentinel string instead of writing to `st.session_state` directly — tools run in a
+background thread with no Streamlit `ScriptRunContext`, so writes are silently dropped.
+
+```
+Agent calls execute_postgres
+        │
+        ▼
+tool returns: "PENDING_APPROVAL:<sql>\n..."
+        │
+        ▼
+invoke_agent() detects sentinel in NEW ToolMessages only (before_count snapshot)
+        │
+        ▼
+ui.py sets st.session_state.pending_sql_approval on main thread
+        │
+        ▼
+st.rerun() → approval banner renders above chat input
+        │
+   ┌────┴────┐
+approve    reject
+   │           │
+psycopg2   clear state
+execute
+   │
+notify_agent_approval() → agent.update_state() only, no LLM call
+```
+
+`notify_agent_approval()` uses `agent.update_state()` not `agent.invoke()` to avoid triggering
+a new ReAct loop that would call `execute_postgres` again as a follow-up.
+
+Approval buttons use `on_click` callbacks per Streamlit button docs — callbacks run before the
+script reruns, ensuring session state is correct when the banner check at the top executes.
+
+---
+
+## Multi-Session Support
+
+The app supports multiple independent named sessions per browser tab. Each session has its own
+`thread_id` (isolated LangGraph MemorySaver thread), `messages`, workbook state, and
+`pending_sql_approval`. The sidebar shows a dropdown and a New Session button.
+
+| Function | Purpose |
+|---|---|
+| `_default_session(name)` | Creates a fresh session dict with a new uuid-based `thread_id` |
+| `_load_session(name)` | Copies `sessions[name]` keys into `st.session_state` top-level |
+| `_save_session(name)` | Copies top-level keys back into `sessions[name]` |
+| `_switch_session(name)` | Save current + load new |
+| `_new_session()` | Create Session N, switch to it |
+
+Sessions are in-memory only — lost on page refresh or server restart.
+
+---
+
 
 ## RAG Pipeline
 
