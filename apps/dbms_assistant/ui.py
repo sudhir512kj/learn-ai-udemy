@@ -25,6 +25,7 @@ from apps.dbms_assistant.agent import invoke_agent
 from apps.dbms_assistant.evaluator import evaluate_student_sql, analyze_query_plan, track_learning_progress
 from apps.dbms_assistant.routing import is_sql_submission, is_hint_request
 from apps.dbms_assistant.config import PG_CONFIG
+from apps.dbms_assistant.tools import PENDING_APPROVAL_PREFIX
 
 load_dotenv()
 
@@ -163,79 +164,84 @@ if user_input:
     with st.chat_message("user"):
         st.markdown(user_input)
 
-    with st.chat_message("assistant"):
-        with st.spinner("Thinking..."):
-            try:
-                if is_sql_submission(user_input):
-                    st.session_state.attempts = st.session_state.get("attempts", 0) + 1
-                    eval_result = evaluate_student_sql(user_input)
-                    eval_json = json.dumps(eval_result)
+    with st.spinner("Thinking..."):
+        try:
+            if is_sql_submission(user_input):
+                st.session_state.attempts = st.session_state.get("attempts", 0) + 1
+                eval_result = evaluate_student_sql(user_input)
+                eval_json = json.dumps(eval_result)
 
-                    step_index = st.session_state.get("current_step", 0)
-                    workbook = st.session_state.get("active_workbook", {})
-                    total_steps = len(workbook.get("steps", []))
+                step_index = st.session_state.get("current_step", 0)
+                workbook = st.session_state.get("active_workbook", {})
+                total_steps = len(workbook.get("steps", []))
 
+                agent_message = (
+                    f"The student submitted this SQL for Step {step_index + 1}:\n```sql\n{user_input}\n```\n\n"
+                    f"Evaluation result:\n```json\n{eval_json}\n```\n\n"
+                    f"Give the student clear feedback. "
+                    f"If correct, congratulate them and show the expected_sql from the result. "
+                    f"If incorrect, encourage them and give a conceptual hint without revealing the solution."
+                )
+                response = invoke_agent(agent_message, st.session_state.thread_id)
+
+                if eval_result.get("status") == "correct":
+                    results = st.session_state.get("step_results", [])
+                    results.append({
+                        "correct": True,
+                        "attempts": st.session_state.get("attempts", 1),
+                        "hints_used": st.session_state.get("hint_level", 0)
+                    })
+                    st.session_state.step_results = results
+                    st.session_state.current_step = step_index + 1
+                    st.session_state.hint_level = 0
+                    st.session_state.attempts = 0
+
+                    plan_result = analyze_query_plan(user_input)
+                    if plan_result.get("status") == "ok":
+                        response += f"\n\n---\n📊 **Query Plan:** {plan_result['interpretation']}"
+
+                    if st.session_state.current_step < total_steps:
+                        next_step = workbook["steps"][st.session_state.current_step]
+                        response += f"\n\n---\n**Step {st.session_state.current_step + 1}:** {next_step['problem']}"
+
+                elif eval_result.get("status") == "error":
                     agent_message = (
                         f"The student submitted this SQL for Step {step_index + 1}:\n```sql\n{user_input}\n```\n\n"
-                        f"Evaluation result:\n```json\n{eval_json}\n```\n\n"
-                        f"Give the student clear feedback. "
-                        f"If correct, congratulate them and show the expected_sql from the result. "
-                        f"If incorrect, encourage them and give a conceptual hint without revealing the solution."
+                        f"It produced this error: {eval_result['error']}\n\n"
+                        f"Use the `diagnose_sql_error` tool to explain the error clearly, "
+                        f"then encourage the student to try again."
                     )
                     response = invoke_agent(agent_message, st.session_state.thread_id)
 
-                    if eval_result.get("status") == "correct":
-                        results = st.session_state.get("step_results", [])
-                        results.append({
-                            "correct": True,
-                            "attempts": st.session_state.get("attempts", 1),
-                            "hints_used": st.session_state.get("hint_level", 0)
-                        })
-                        st.session_state.step_results = results
-                        st.session_state.current_step = step_index + 1
-                        st.session_state.hint_level = 0
-                        st.session_state.attempts = 0
-
-                        plan_result = analyze_query_plan(user_input)
-                        if plan_result.get("status") == "ok":
-                            response += f"\n\n---\n📊 **Query Plan:** {plan_result['interpretation']}"
-
-                        if st.session_state.current_step < total_steps:
-                            next_step = workbook["steps"][st.session_state.current_step]
-                            response += f"\n\n---\n**Step {st.session_state.current_step + 1}:** {next_step['problem']}"
-
-                    elif eval_result.get("status") == "error":
-                        agent_message = (
-                            f"The student submitted this SQL for Step {step_index + 1}:\n```sql\n{user_input}\n```\n\n"
-                            f"It produced this error: {eval_result['error']}\n\n"
-                            f"Use the `diagnose_sql_error` tool to explain the error clearly, "
-                            f"then encourage the student to try again."
-                        )
-                        response = invoke_agent(agent_message, st.session_state.thread_id)
-
-                elif is_hint_request(user_input):
-                    workbook = st.session_state.get("active_workbook")
-                    step_index = st.session_state.get("current_step", 0)
-                    hint_level = st.session_state.get("hint_level", 0)
-                    if workbook and step_index < len(workbook["steps"]):
-                        hints = workbook["steps"][step_index].get("hints", [])
-                        if hint_level < len(hints):
-                            st.session_state.hint_level += 1
-                            response = f"💡 **Hint {hint_level + 1}:** {hints[hint_level]}"
-                        else:
-                            response = "You've used all available hints. Give it one more try — you're close!"
+            elif is_hint_request(user_input):
+                workbook = st.session_state.get("active_workbook")
+                step_index = st.session_state.get("current_step", 0)
+                hint_level = st.session_state.get("hint_level", 0)
+                if workbook and step_index < len(workbook["steps"]):
+                    hints = workbook["steps"][step_index].get("hints", [])
+                    if hint_level < len(hints):
+                        st.session_state.hint_level += 1
+                        response = f"💡 **Hint {hint_level + 1}:** {hints[hint_level]}"
                     else:
-                        response = invoke_agent(user_input, st.session_state.thread_id)
+                        response = "You've used all available hints. Give it one more try — you're close!"
                 else:
                     response = invoke_agent(user_input, st.session_state.thread_id)
+            else:
+                response = invoke_agent(user_input, st.session_state.thread_id)
 
-            except StopIteration:
-                response = "⚠️ I wasn't able to generate a response. Please try rephrasing your question."
-            except Exception as e:
-                print(traceback.format_exc())
-                response = f"⚠️ Something went wrong:\n```\n{str(e)}\n```"
-                st.exception(e)
+        # Detect pending approval sentinel — set session state on main thread
+            if response.startswith(PENDING_APPROVAL_PREFIX):
+                sql = response[len(PENDING_APPROVAL_PREFIX):].split("\n")[0].strip()
+                st.session_state.pending_sql_approval = sql
 
+        except StopIteration:
+            response = "⚠️ I wasn't able to generate a response. Please try rephrasing your question."
+        except Exception as e:
+            print(traceback.format_exc())
+            response = f"⚠️ Something went wrong:\n```\n{str(e)}\n```"
+            st.exception(e)
+
+    with st.chat_message("assistant"):
         st.markdown(response)
-        st.session_state.messages.append(AIMessage(content=response))
-        st.rerun()
+    st.session_state.messages.append(AIMessage(content=response))
+    st.rerun()

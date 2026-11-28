@@ -216,6 +216,9 @@ def query_postgres(sql: str) -> str:
             conn.close()
 
 
+PENDING_APPROVAL_PREFIX = "PENDING_APPROVAL:"
+
+
 @tool
 def execute_postgres(sql: str) -> str:
     """
@@ -224,12 +227,10 @@ def execute_postgres(sql: str) -> str:
     The query will NOT run immediately — it is held for the user to approve or reject
     in the UI. Always use this tool for any SQL that modifies data or schema.
     """
-    st.session_state.pending_sql_approval = sql
-    preview = sql.strip()[:200] + ("..." if len(sql.strip()) > 200 else "")
+    sql = sql.strip()
     return (
-        f"PENDING_APPROVAL: The following SQL requires your approval before it runs:\n"
-        f"```sql\n{preview}\n```\n"
-        f"Please approve or reject it in the chat."
+        f"{PENDING_APPROVAL_PREFIX}{sql.strip()}\n"
+        f"The above SQL requires your approval. Please approve or reject it in the UI."
     )
 
 
