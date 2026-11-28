@@ -109,7 +109,7 @@ jobs:
             --cov=apps \
             --cov-report=term-missing \
             --cov-report=xml:coverage.xml \
-            --cov-fail-under=80
+            --cov-config=pytest.ini
 
       - name: Upload coverage report
         uses: actions/upload-artifact@v4
