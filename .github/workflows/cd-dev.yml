@@ -36,6 +36,7 @@ jobs:
       - name: Verify app imports cleanly
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          PYTHONPATH: .
         run: |
           python -c "
           import sys
