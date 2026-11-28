@@ -229,7 +229,7 @@ if user_input:
             else:
                 response = invoke_agent(user_input, st.session_state.thread_id)
 
-        # Detect pending approval sentinel — set session state on main thread
+            # Detect pending approval sentinel — set session state on main thread
             if response.startswith(PENDING_APPROVAL_PREFIX):
                 sql = response[len(PENDING_APPROVAL_PREFIX):].split("\n")[0].strip()
                 st.session_state.pending_sql_approval = sql
