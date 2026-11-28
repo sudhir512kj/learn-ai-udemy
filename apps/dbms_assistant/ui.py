@@ -21,7 +21,7 @@ import streamlit as st
 from langchain_core.messages import HumanMessage, AIMessage
 from dotenv import load_dotenv
 
-from apps.dbms_assistant.agent import invoke_agent
+from apps.dbms_assistant.agent import invoke_agent, notify_agent_approval
 from apps.dbms_assistant.evaluator import evaluate_student_sql, analyze_query_plan, track_learning_progress
 from apps.dbms_assistant.routing import is_sql_submission, is_hint_request
 from apps.dbms_assistant.config import PG_CONFIG
@@ -136,18 +136,22 @@ def _approve_sql():
         cur = conn.cursor()
         cur.execute(pending_sql)
         affected = cur.rowcount
-        st.session_state.messages.append(AIMessage(content=f"✅ Executed successfully. Rows affected: {affected}"))
+        result_msg = f"✅ Executed successfully. Rows affected: {affected}"
     except Exception as e:
-        st.session_state.messages.append(AIMessage(content=f"❌ Execution failed: {e}"))
+        result_msg = f"❌ Execution failed: {e}"
     finally:
         if conn:
             conn.close()
     del st.session_state.pending_sql_approval
+    st.session_state.messages.append(AIMessage(content=result_msg))
+    notify_agent_approval(f"User approved and executed the SQL. Result: {result_msg}", st.session_state.thread_id)
 
 
 def _reject_sql():
-    st.session_state.messages.append(AIMessage(content="🚫 SQL execution rejected by user."))
     del st.session_state.pending_sql_approval
+    reject_msg = "🚫 SQL execution rejected by user."
+    st.session_state.messages.append(AIMessage(content=reject_msg))
+    notify_agent_approval("User rejected the SQL execution. Do not retry it.", st.session_state.thread_id)
 
 
 if "pending_sql_approval" in st.session_state:

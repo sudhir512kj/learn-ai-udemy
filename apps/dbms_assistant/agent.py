@@ -56,3 +56,10 @@ def invoke_agent(user_message: str, thread_id: str) -> tuple[str, str | None]:
         if isinstance(msg, AIMessage) and not msg.tool_calls
     )
     return response, pending_sql
+
+
+def notify_agent_approval(result_message: str, thread_id: str) -> None:
+    """Inject the approval/rejection outcome into the agent's memory thread."""
+    agent = build_agent()
+    config = {"configurable": {"thread_id": thread_id}}
+    agent.invoke({"messages": [HumanMessage(content=result_message)]}, config=config)
