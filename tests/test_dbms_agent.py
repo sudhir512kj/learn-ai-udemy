@@ -13,9 +13,9 @@ from unittest.mock import MagicMock, patch
 from apps.dbms_assistant.tools import (
     search_dbms_knowledge,
     explain_sql,
-    generate_quiz,
     create_workbook,
 )
+from apps.shared.study_tools import generate_quiz
 from apps.dbms_assistant.evaluator import evaluate_student_sql, _get_table_names
 from apps.dbms_assistant.routing import is_sql_submission, is_hint_request
 from apps.dbms_assistant.agent import invoke_agent
@@ -78,7 +78,7 @@ def _fake_conn(rows, cols):
 class TestSearchDbmsKnowledge:
 
     def test_returns_formatted_results(self, mock_retriever, mock_doc):
-        with patch("apps.dbms_assistant.tools.load_retriever", return_value=mock_retriever):
+        with patch("apps.shared.rag_tools._load_retriever", return_value=mock_retriever):
             result = search_dbms_knowledge.invoke({"query": "What is a transaction?"})
         assert "Page 1" in result
         assert mock_doc.page_content in result
@@ -86,14 +86,14 @@ class TestSearchDbmsKnowledge:
     def test_returns_no_content_message_when_empty(self):
         empty = MagicMock()
         empty.invoke.return_value = []
-        with patch("apps.dbms_assistant.tools.load_retriever", return_value=empty):
+        with patch("apps.shared.rag_tools._load_retriever", return_value=empty):
             result = search_dbms_knowledge.invoke({"query": "unknown topic"})
         assert "No relevant content" in result
 
     def test_multiple_docs_separated_by_divider(self, mock_doc):
         r = MagicMock()
         r.invoke.return_value = [mock_doc, mock_doc]
-        with patch("apps.dbms_assistant.tools.load_retriever", return_value=r):
+        with patch("apps.shared.rag_tools._load_retriever", return_value=r):
             result = search_dbms_knowledge.invoke({"query": "joins"})
         assert "---" in result
 
@@ -119,6 +119,9 @@ class TestExplainSql:
         assert "SELECT id FROM orders" in prompt_content
 
 
+# ── 2b. generate_quiz (shared) ─────────────────────────────────────────────────
+
+
 # ── 3. generate_quiz ───────────────────────────────────────────────────────────
 
 class TestGenerateQuiz:
@@ -126,14 +129,14 @@ class TestGenerateQuiz:
     def test_returns_quiz_content(self):
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content="Q1. What is normalization?\nA) ...\nAnswer: A")
-        with patch("apps.dbms_assistant.tools.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.study_tools.ChatOpenAI", return_value=mock_llm):
             result = generate_quiz.invoke({"topic": "normalization"})
         assert "Q1" in result
 
     def test_topic_included_in_prompt(self):
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content="quiz content")
-        with patch("apps.dbms_assistant.tools.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.study_tools.ChatOpenAI", return_value=mock_llm):
             generate_quiz.invoke({"topic": "indexing"})
         prompt_content = mock_llm.invoke.call_args[0][0][0].content
         assert "indexing" in prompt_content
@@ -146,7 +149,7 @@ class TestCreateWorkbook:
     def test_returns_schema_and_steps_without_expected_sql(self, sample_workbook):
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content=json.dumps(sample_workbook))
-        with patch("apps.dbms_assistant.tools.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.dbms_assistant.tools.ChatOpenAI", return_value=mock_llm):  # noqa: E501
             result = create_workbook.invoke({"topic": "aggregations"})
         parsed = json.loads(result)
         assert "schema_sql" in parsed
@@ -400,7 +403,7 @@ class TestInvokeAgent:
                 AIMessage(content="A join combines rows from two tables."),
             ]
         }
-        with patch("apps.dbms_assistant.agent.build_agent", return_value=mock_agent):
+        with patch("apps.shared.agent_builder.build_agent", return_value=mock_agent):
             result, pending_sql = invoke_agent("What is a join?", "thread-1")
         assert result == "A join combines rows from two tables."
         assert pending_sql is None
@@ -412,7 +415,7 @@ class TestInvokeAgent:
         final_msg = AIMessage(content="Final answer.")
         mock_agent = MagicMock()
         mock_agent.invoke.return_value = {"messages": [tool_msg, final_msg]}
-        with patch("apps.dbms_assistant.agent.build_agent", return_value=mock_agent):
+        with patch("apps.shared.agent_builder.build_agent", return_value=mock_agent):
             result, pending_sql = invoke_agent("explain indexing", "thread-1")
         assert result == "Final answer."
         assert pending_sql is None
