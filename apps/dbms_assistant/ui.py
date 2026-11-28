@@ -16,6 +16,7 @@ Usage:
 
 import json
 import traceback
+import uuid
 import psycopg2
 import streamlit as st
 from langchain_core.messages import HumanMessage, AIMessage
@@ -30,9 +31,77 @@ load_dotenv()
 
 st.set_page_config(page_title="DBMS Learning Assistant", page_icon="🗄️", layout="wide")
 
-# ── Sidebar: Active Workbook Panel ────────────────────────────────────────────
+_SESSION_KEYS = ["messages", "thread_id", "active_workbook", "current_step",
+                 "hint_level", "attempts", "step_results", "pending_sql_approval"]
+
+
+def _default_session(name: str) -> dict:
+    return {"messages": [], "thread_id": f"dbms-{name}-{uuid.uuid4().hex[:8]}"}
+
+
+def _load_session(name: str) -> None:
+    """Copy the named session's state into st.session_state top-level keys."""
+    data = st.session_state.sessions[name]
+    for key in _SESSION_KEYS:
+        if key in data:
+            st.session_state[key] = data[key]
+        else:
+            st.session_state.pop(key, None)
+
+
+def _save_session(name: str) -> None:
+    """Persist current top-level keys back into the named session store."""
+    st.session_state.sessions[name] = {
+        key: st.session_state[key] for key in _SESSION_KEYS if key in st.session_state
+    }
+
+
+# ── Bootstrap session store ───────────────────────────────────────────────────
+if "sessions" not in st.session_state:
+    st.session_state.sessions = {"Session 1": _default_session("Session 1")}
+if "active_session" not in st.session_state:
+    st.session_state.active_session = "Session 1"
+    _load_session("Session 1")
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+if "thread_id" not in st.session_state:
+    st.session_state.thread_id = st.session_state.sessions[st.session_state.active_session]["thread_id"]
+
+
+def _switch_session(name: str) -> None:
+    _save_session(st.session_state.active_session)
+    st.session_state.active_session = name
+    _load_session(name)
+
+
+def _new_session() -> None:
+    n = len(st.session_state.sessions) + 1
+    name = f"Session {n}"
+    while name in st.session_state.sessions:
+        n += 1
+        name = f"Session {n}"
+    st.session_state.sessions[name] = _default_session(name)
+    _switch_session(name)
+
+
+# ── Sidebar: Session Switcher + Workbook Panel ─────────────────────────────────
 with st.sidebar:
     st.title("📋 Workbook Panel")
+
+    st.subheader("💬 Sessions")
+    session_names = list(st.session_state.sessions.keys())
+    selected = st.selectbox(
+        "Active session",
+        session_names,
+        index=session_names.index(st.session_state.active_session),
+        label_visibility="collapsed",
+    )
+    if selected != st.session_state.active_session:
+        _switch_session(selected)
+        st.rerun()
+    st.button("➕ New Session", on_click=_new_session, use_container_width=True)
+    st.divider()
+
     workbook = st.session_state.get("active_workbook")
     if workbook:
         steps = workbook["steps"]
@@ -101,11 +170,6 @@ with st.sidebar:
 st.title("🗄️ DBMS Learning Assistant")
 st.caption("Your AI tutor for Database Management Systems — ask concepts, get SQL explained, or take a quiz!")
 st.divider()
-
-if "messages" not in st.session_state:
-    st.session_state.messages = []
-if "thread_id" not in st.session_state:
-    st.session_state.thread_id = "dbms-session-1"
 
 for msg in st.session_state.messages:
     role = "user" if isinstance(msg, HumanMessage) else "assistant"
@@ -249,4 +313,5 @@ if user_input:
     with st.chat_message("assistant"):
         st.markdown(response)
     st.session_state.messages.append(AIMessage(content=response))
+    _save_session(st.session_state.active_session)
     st.rerun()
