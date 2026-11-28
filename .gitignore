@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+
+# Virtual environment
+venv/
+.venv/
+env/
+
+# Environment variables — never commit secrets
+.env
+
+# Chroma vector store binaries — rebuilt via process_document.py
+data/dbms/*.bin
+data/dbms/*.pickle
+data/dbms/chroma.sqlite3
+data/dbms/*/
+data/intro-to-ai/*.bin
+data/intro-to-ai/chroma.sqlite3
+data/intro-to-ai/*/
+
+# Pytest
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Jupyter notebooks checkpoints
+notebooks/.ipynb_checkpoints/
+.ipynb_checkpoints/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# macOS
+.DS_Store

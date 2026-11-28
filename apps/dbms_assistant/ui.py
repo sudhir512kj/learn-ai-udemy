@@ -1,0 +1,210 @@
+"""
+DBMS AI Learning Assistant
+----------------------------
+An AI agent that helps technical students learn Database Management Systems.
+It uses RAG over a pre-built DBMS vector store and provides tools for:
+  - Answering DBMS questions from course material
+  - Explaining SQL queries step-by-step
+  - Generating concept quizzes to test understanding
+  - Creating multi-step SQL workbooks (SELECT + DML) with progressive hints
+  - Running and evaluating student SQL solutions against a live PostgreSQL database
+  - Tracking student progress across workbook steps
+
+Usage:
+    streamlit run apps/dbms_assistant/ui.py
+"""
+
+import json
+import traceback
+import streamlit as st
+from langchain_core.messages import HumanMessage, AIMessage
+from dotenv import load_dotenv
+
+from apps.dbms_assistant.agent import invoke_agent
+from apps.dbms_assistant.evaluator import evaluate_student_sql, analyze_query_plan, track_learning_progress
+from apps.dbms_assistant.routing import is_sql_submission, is_hint_request
+
+load_dotenv()
+
+st.set_page_config(page_title="DBMS Learning Assistant", page_icon="🗄️", layout="wide")
+
+# ── Sidebar: Active Workbook Panel ────────────────────────────────────────────
+with st.sidebar:
+    st.title("📋 Workbook Panel")
+    workbook = st.session_state.get("active_workbook")
+    if workbook:
+        steps = workbook["steps"]
+        current_step = st.session_state.get("current_step", 0)
+        total = len(steps)
+        completed = len(st.session_state.get("step_results", []))
+
+        st.markdown(f"**Topic:** {workbook.get('topic', '')}")
+        st.progress(completed / total, text=f"Step {min(current_step + 1, total)} of {total}")
+        st.divider()
+
+        for i, step in enumerate(steps):
+            results = st.session_state.get("step_results", [])
+            if i < len(results):
+                icon = "✅" if results[i]["correct"] else "❌"
+                attempts = results[i]["attempts"]
+                hints_used = results[i]["hints_used"]
+                st.markdown(f"{icon} **Step {i+1}** — {attempts} attempt(s), {hints_used} hint(s)")
+            elif i == current_step:
+                st.markdown(f"🔵 **Step {i+1}** ← current")
+            else:
+                st.markdown(f"⬜ Step {i+1}")
+
+        st.divider()
+
+        if current_step < total:
+            step = steps[current_step]
+            st.markdown(f"**Current Problem:**")
+            st.info(step["problem"])
+            st.markdown(f"**Query type:** `{step.get('query_type', 'SELECT')}`")
+
+            with st.expander("View Schema"):
+                st.code(workbook["schema_sql"], language="sql")
+
+            hint_level = st.session_state.get("hint_level", 0)
+            hints = step.get("hints", [])
+            if hint_level < len(hints):
+                if st.button(f"💡 Get Hint ({hint_level + 1}/{len(hints)})"):
+                    st.session_state.hint_level += 1
+                    st.rerun()
+            if hint_level > 0:
+                for i in range(hint_level):
+                    st.warning(f"Hint {i+1}: {hints[i]}")
+
+        if current_step >= total:
+            st.success("🎉 Workbook Complete!")
+            results = st.session_state.get("step_results", [])
+            total_attempts = sum(r["attempts"] for r in results)
+            total_hints = sum(r["hints_used"] for r in results)
+            passed = sum(1 for r in results if r["correct"])
+            st.markdown(f"**Summary:** {passed}/{total} steps passed")
+            st.markdown(f"**Total attempts:** {total_attempts}")
+            st.markdown(f"**Total hints used:** {total_hints}")
+            progress = track_learning_progress()
+            if progress.get("status") == "ok":
+                st.info(f"🧠 **Learning Insights:** {progress['summary']}")
+            if st.button("🔄 Start New Workbook"):
+                for key in ["active_workbook", "current_step", "hint_level", "attempts", "step_results"]:
+                    st.session_state.pop(key, None)
+                st.rerun()
+    else:
+        st.caption("No active workbook. Ask the agent to create one!")
+        st.markdown("**Example:** *'Create a workbook on SQL joins'*")
+
+# ── Main Chat ─────────────────────────────────────────────────────────────────
+st.title("🗄️ DBMS Learning Assistant")
+st.caption("Your AI tutor for Database Management Systems — ask concepts, get SQL explained, or take a quiz!")
+st.divider()
+
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+if "thread_id" not in st.session_state:
+    st.session_state.thread_id = "dbms-session-1"
+
+for msg in st.session_state.messages:
+    role = "user" if isinstance(msg, HumanMessage) else "assistant"
+    with st.chat_message(role):
+        st.markdown(msg.content)
+
+if not st.session_state.messages:
+    st.markdown("**Try asking:**")
+    cols = st.columns(3)
+    starters = [
+        "What is normalization in DBMS?",
+        "Explain this SQL: SELECT * FROM orders JOIN customers ON orders.customer_id = customers.id",
+        "Create a workbook on SQL aggregations",
+    ]
+    for col, prompt in zip(cols, starters):
+        if col.button(prompt, use_container_width=True):
+            st.session_state.pending_input = prompt
+            st.rerun()
+
+user_input = st.chat_input("Ask anything about DBMS...")
+if "pending_input" in st.session_state:
+    user_input = st.session_state.pop("pending_input")
+
+if user_input:
+    st.session_state.messages.append(HumanMessage(content=user_input))
+    with st.chat_message("user"):
+        st.markdown(user_input)
+
+    with st.chat_message("assistant"):
+        with st.spinner("Thinking..."):
+            try:
+                if is_sql_submission(user_input):
+                    st.session_state.attempts = st.session_state.get("attempts", 0) + 1
+                    eval_result = evaluate_student_sql(user_input)
+                    eval_json = json.dumps(eval_result)
+
+                    step_index = st.session_state.get("current_step", 0)
+                    workbook = st.session_state.get("active_workbook", {})
+                    total_steps = len(workbook.get("steps", []))
+
+                    agent_message = (
+                        f"The student submitted this SQL for Step {step_index + 1}:\n```sql\n{user_input}\n```\n\n"
+                        f"Evaluation result:\n```json\n{eval_json}\n```\n\n"
+                        f"Give the student clear feedback. "
+                        f"If correct, congratulate them and show the expected_sql from the result. "
+                        f"If incorrect, encourage them and give a conceptual hint without revealing the solution."
+                    )
+                    response = invoke_agent(agent_message, st.session_state.thread_id)
+
+                    if eval_result.get("status") == "correct":
+                        results = st.session_state.get("step_results", [])
+                        results.append({
+                            "correct": True,
+                            "attempts": st.session_state.get("attempts", 1),
+                            "hints_used": st.session_state.get("hint_level", 0)
+                        })
+                        st.session_state.step_results = results
+                        st.session_state.current_step = step_index + 1
+                        st.session_state.hint_level = 0
+                        st.session_state.attempts = 0
+
+                        plan_result = analyze_query_plan(user_input)
+                        if plan_result.get("status") == "ok":
+                            response += f"\n\n---\n📊 **Query Plan:** {plan_result['interpretation']}"
+
+                        if st.session_state.current_step < total_steps:
+                            next_step = workbook["steps"][st.session_state.current_step]
+                            response += f"\n\n---\n**Step {st.session_state.current_step + 1}:** {next_step['problem']}"
+
+                    elif eval_result.get("status") == "error":
+                        agent_message = (
+                            f"The student submitted this SQL for Step {step_index + 1}:\n```sql\n{user_input}\n```\n\n"
+                            f"It produced this error: {eval_result['error']}\n\n"
+                            f"Use the `diagnose_sql_error` tool to explain the error clearly, "
+                            f"then encourage the student to try again."
+                        )
+                        response = invoke_agent(agent_message, st.session_state.thread_id)
+
+                elif is_hint_request(user_input):
+                    workbook = st.session_state.get("active_workbook")
+                    step_index = st.session_state.get("current_step", 0)
+                    hint_level = st.session_state.get("hint_level", 0)
+                    if workbook and step_index < len(workbook["steps"]):
+                        hints = workbook["steps"][step_index].get("hints", [])
+                        if hint_level < len(hints):
+                            st.session_state.hint_level += 1
+                            response = f"💡 **Hint {hint_level + 1}:** {hints[hint_level]}"
+                        else:
+                            response = "You've used all available hints. Give it one more try — you're close!"
+                    else:
+                        response = invoke_agent(user_input, st.session_state.thread_id)
+                else:
+                    response = invoke_agent(user_input, st.session_state.thread_id)
+
+            except StopIteration:
+                response = "⚠️ I wasn't able to generate a response. Please try rephrasing your question."
+            except Exception as e:
+                print(traceback.format_exc())
+                response = f"⚠️ Something went wrong:\n```\n{str(e)}\n```"
+                st.exception(e)
+
+        st.markdown(response)
+        st.session_state.messages.append(AIMessage(content=response))
+        st.rerun()

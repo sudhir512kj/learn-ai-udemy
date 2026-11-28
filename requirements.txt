@@ -1,0 +1,12 @@
+pymupdf
+langgraph
+streamlit
+pytesseract
+pillow
+python-dotenv
+openai
+langchain-core
+langchain-text-splitters
+langchain-openai
+langchain-chroma
+psycopg2-binary
