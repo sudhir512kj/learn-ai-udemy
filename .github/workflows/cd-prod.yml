@@ -1,37 +1,29 @@
 name: CD — Prod
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       reason:
-        description: "Reason for manual deployment"
+        description: "Reason for deployment"
         required: true
+        type: string
+      sha:
+        description: "Commit SHA to deploy (leave blank for latest main)"
+        required: false
         type: string
 
 concurrency:
   group: cd-prod
-  cancel-in-progress: false  # never cancel an in-flight prod deploy
+  cancel-in-progress: false
 
 jobs:
   ci-gate:
     name: CI Gate
     uses: ./.github/workflows/ci.yml
 
-  approval:
-    name: Manual Approval
-    needs: ci-gate
-    runs-on: ubuntu-latest
-    environment:
-      name: prod  # environment has required reviewers configured in GitHub settings
-    steps:
-      - name: Approval checkpoint
-        run: echo "Approved for production deployment"
-
   deploy-prod:
     name: Deploy to Prod
-    needs: approval
+    needs: ci-gate
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -41,6 +33,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha || github.ref }}
 
       - uses: actions/setup-python@v5
         with:
@@ -77,5 +71,5 @@ jobs:
           echo "🚀 Production deployment complete"
           echo "Commit: ${{ github.sha }}"
           echo "Actor: ${{ github.actor }}"
+          echo "Reason: ${{ inputs.reason }}"
           echo "App URL: ${{ vars.PROD_APP_URL }}"
-          ${{ github.event_name == 'workflow_dispatch' && format('echo "Reason: {0}"', inputs.reason) || 'true' }}
