@@ -1,6 +1,6 @@
 # Testing
 pytest==9.2.0
-pytest-cov==6.0.0
+pytest-cov==7.1.0
 
 # Linting
 flake8==7.1.1
