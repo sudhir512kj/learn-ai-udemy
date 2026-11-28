@@ -160,7 +160,9 @@ class TestCreateWorkbook:
         mock_llm.invoke.return_value = MagicMock(content=json.dumps(sample_workbook))
         with patch("apps.dbms_assistant.tools.ChatOpenAI", return_value=mock_llm):
             create_workbook.invoke({"topic": "aggregations"})
-        assert st.session_state["active_workbook"]["steps"][0]["expected_sql"] == sample_workbook["steps"][0]["expected_sql"]
+        assert st.session_state["active_workbook"]["steps"][0]["expected_sql"] == (
+            sample_workbook["steps"][0]["expected_sql"]
+        )
 
     def test_strips_markdown_code_fences(self, sample_workbook):
         mock_llm = MagicMock()
@@ -403,7 +405,7 @@ class TestInvokeAgent:
         assert result == "A join combines rows from two tables."
 
     def test_skips_tool_call_messages(self):
-        from langchain_core.messages import AIMessage, HumanMessage
+        from langchain_core.messages import AIMessage
         tool_msg = AIMessage(content="")
         tool_msg.tool_calls = [{"name": "search_dbms_knowledge", "args": {}}]
         final_msg = AIMessage(content="Final answer.")

@@ -42,7 +42,7 @@ with st.sidebar:
         st.progress(completed / total, text=f"Step {min(current_step + 1, total)} of {total}")
         st.divider()
 
-        for i, step in enumerate(steps):
+        for i, _step in enumerate(steps):
             results = st.session_state.get("step_results", [])
             if i < len(results):
                 icon = "✅" if results[i]["correct"] else "❌"
@@ -58,7 +58,7 @@ with st.sidebar:
 
         if current_step < total:
             step = steps[current_step]
-            st.markdown(f"**Current Problem:**")
+            st.markdown("**Current Problem:**")
             st.info(step["problem"])
             st.markdown(f"**Query type:** `{step.get('query_type', 'SELECT')}`")
 

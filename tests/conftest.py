@@ -6,6 +6,8 @@ imported without a running Streamlit server. Runs once for the whole session.
 import sys
 from unittest.mock import MagicMock
 
+import pytest
+
 
 class _SessionState(dict):
     """Dict that also supports attribute-style access (mirrors Streamlit SessionState)."""
@@ -31,7 +33,6 @@ _st_stub.cache_resource = lambda fn: fn   # @st.cache_resource becomes a no-op d
 
 sys.modules.setdefault("streamlit", _st_stub)
 
-import pytest
 
 @pytest.fixture(autouse=True)
 def reset_session_state():

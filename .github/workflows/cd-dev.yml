@@ -1,0 +1,53 @@
+name: CD — Dev
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+concurrency:
+  group: cd-dev
+  cancel-in-progress: true
+
+jobs:
+  ci-gate:
+    name: CI Gate
+    uses: ./.github/workflows/ci.yml
+
+  deploy-dev:
+    name: Deploy to Dev
+    needs: ci-gate
+    runs-on: ubuntu-latest
+    environment:
+      name: dev
+      url: ${{ vars.DEV_APP_URL }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Verify app imports cleanly
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          python -c "
+          import sys
+          sys.modules['streamlit'] = __import__('unittest.mock', fromlist=['MagicMock']).MagicMock()
+          import apps.dbms_assistant.config
+          import apps.dbms_assistant.routing
+          import apps.dbms_assistant.evaluator
+          print('All modules import cleanly')
+          "
+
+      - name: Notify dev deployment
+        run: |
+          echo "✅ Dev deployment triggered for commit ${{ github.sha }}"
+          echo "Branch: ${{ github.ref_name }}"
+          echo "App URL: ${{ vars.DEV_APP_URL }}"

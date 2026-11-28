@@ -38,13 +38,11 @@ def explain_sql(sql_query: str) -> str:
     Input should be a valid or example SQL query string.
     """
     llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.0)
-    prompt = f"""You are a SQL expert and teacher. Break down the following SQL query clause by clause and explain what each part does in simple terms.
-Also mention the expected output or behavior.
-
-SQL Query:
-{sql_query}
-
-Provide a structured explanation."""
+    prompt = (
+        f"You are a SQL expert and teacher.\n"
+        f"Break down the following SQL query clause by clause and explain what each part does in simple terms.\n"
+        f"Also mention the expected output or behavior.\n\nSQL Query:\n{sql_query}\n\nProvide a structured explanation."
+    )
     return llm.invoke([HumanMessage(content=prompt)]).content
 
 
@@ -141,7 +139,7 @@ Use a clean ASCII format. Then write 2-3 sentences summarizing the relationships
 @tool
 def generate_flashcards(topic: str) -> str:
     """
-    Generate 5 flashcard pairs (term → definition) for a DBMS topic.
+    Generate 5 flashcard pairs (term -> definition) for a DBMS topic.
     Covers key vocabulary, SQL syntax patterns, and concept distinctions.
     Input should be a DBMS topic like 'normalization', 'indexing', 'transactions', 'joins', etc.
     """
@@ -151,7 +149,7 @@ def generate_flashcards(topic: str) -> str:
 Format each flashcard as:
 Card <n>
 Term: <term or concept>
-Definition: <clear, concise definition — 1-2 sentences>
+Definition: <clear, concise definition - 1-2 sentences>
 Example: <short SQL snippet or real-world analogy>
 
 Cover key vocabulary, syntax patterns, and important distinctions (e.g., WHERE vs HAVING).
@@ -164,7 +162,7 @@ def create_workbook(topic: str) -> str:
     """
     Create a multi-step SQL workbook for a student on a given topic.
     Returns the shared schema and a list of steps with problems only — expected solutions and hints are hidden.
-    Input should be a topic like 'SQL joins', 'aggregations', 'subqueries', 'window functions', 'data manipulation', etc.
+    Input should be a topic like 'SQL joins', 'aggregations', 'subqueries', 'window functions', etc.
     """
     llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.3)
     prompt = f"""Create a multi-step SQL workbook for a student learning: "{topic}".

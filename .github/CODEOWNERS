@@ -1,0 +1,14 @@
+# Global owner — reviews all PRs by default
+* @sudhir512kj
+
+# Core agent logic
+apps/dbms_assistant/ @sudhir512kj
+
+# Pipeline changes require explicit review
+pipeline/ @sudhir512kj
+
+# Test changes
+tests/ @sudhir512kj
+
+# CI/CD changes require explicit review
+.github/ @sudhir512kj

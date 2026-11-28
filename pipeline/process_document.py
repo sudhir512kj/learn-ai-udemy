@@ -57,7 +57,10 @@ def describe_image(image_bytes: bytes) -> str:
         messages=[{
             "role": "user",
             "content": [
-                {"type": "text", "text": "Describe this image or diagram in detail for a student learning this topic. Include any labels, flow steps, or key concepts shown."},
+                {"type": "text", "text": (
+                    "Describe this image or diagram in detail for a student learning this topic. "
+                    "Include any labels, flow steps, or key concepts shown."
+                )},
                 {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}}
             ]
         }],
