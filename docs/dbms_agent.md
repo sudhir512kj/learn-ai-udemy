@@ -1,46 +1,116 @@
-# DBMS AI Learning Assistant — Documentation
+# DBMS AI Learning Assistant — Technical Documentation
 
 ## Overview
 
-The DBMS AI Learning Assistant is a Streamlit-based AI agent that helps technical students learn Database Management Systems. It combines Retrieval-Augmented Generation (RAG) over a DBMS course PDF with a live PostgreSQL connection to provide an interactive, hands-on learning experience.
+The DBMS AI Learning Assistant is a Streamlit-based AI agent that helps technical students learn Database Management Systems. It combines Retrieval-Augmented Generation (RAG) over a DBMS course PDF with a live PostgreSQL evaluation engine to provide an interactive, hands-on learning experience.
+
+The project is structured as a multi-app monorepo under `apps/`, with a shared `pipeline/` for data ingestion and `tests/` for full mock-based unit coverage.
 
 ---
 
 ## Architecture
 
 ```
-┌─────────────────────────────────────────────────────┐
-│                  Streamlit UI                        │
-│  ┌─────────────┐          ┌────────────────────────┐ │
-│  │  Chat Panel │          │   Workbook Sidebar     │ │
-│  │             │          │  - Step progress bar   │ │
-│  │  Messages   │          │  - Current problem     │ │
-│  │  Input box  │          │  - Schema viewer       │ │
-│  │             │          │  - Hint button         │ │
-│  └──────┬──────┘          │  - Completion summary  │ │
-│         │                 └────────────────────────┘ │
-└─────────┼───────────────────────────────────────────┘
-          │
-          ▼
-┌─────────────────────────┐
-│     UI Routing Layer     │
-│  is_sql_submission()?   │──► evaluate_student_sql() ──► PostgreSQL
-│  is_hint_request()?     │──► serve hint from session state
-│  else                   │──► invoke_agent()
-└─────────────────────────┘
-          │
-          ▼
-┌─────────────────────────────────────────────────────┐
-│              LangGraph ReAct Agent                   │
-│         (MemorySaver — per thread_id)                │
-│                                                      │
-│  Tools:                                              │
-│  ├── search_dbms_knowledge  ──► Chroma Vector Store  │
-│  ├── explain_sql            ──► GPT-4o-mini          │
-│  ├── generate_quiz          ──► GPT-4o-mini          │
-│  └── create_workbook        ──► GPT-4o-mini          │
-└─────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────┐
+│                        Streamlit UI                          │
+│   ┌──────────────────┐         ┌────────────────────────┐   │
+│   │    Chat Panel    │         │    Workbook Sidebar    │   │
+│   │  Messages        │         │  - Step progress bar   │   │
+│   │  Input box       │         │  - Current problem     │   │
+│   │  Starter prompts │         │  - Schema viewer       │   │
+│   └────────┬─────────┘         │  - Hint button         │   │
+│            │                   │  - Learning insights   │   │
+└────────────┼───────────────────┴────────────────────────┘───┘
+             │
+             ▼
+┌──────────────────────────────────────┐
+│           UI Routing Layer           │
+│  is_sql_submission()?  ──────────────┼──► evaluate_student_sql()
+│                        ──────────────┼──► analyze_query_plan()   ──► PostgreSQL
+│  on SQL error          ──────────────┼──► diagnose_sql_error (via agent)
+│  is_hint_request()?    ──────────────┼──► serve hint from session state
+│  on workbook complete  ──────────────┼──► track_learning_progress()
+│  else                  ──────────────┼──► invoke_agent()
+└──────────────────────────────────────┘
+             │
+             ▼
+┌──────────────────────────────────────────────────────────────┐
+│                   LangGraph ReAct Agent                      │
+│              (MemorySaver — per thread_id)                   │
+│                                                              │
+│  Tools:                                                      │
+│  ├── search_dbms_knowledge   ──► Chroma Vector Store (RAG)   │
+│  ├── explain_sql             ──► GPT-4o-mini                 │
+│  ├── generate_quiz           ──► GPT-4o-mini                 │
+│  ├── create_workbook         ──► GPT-4o-mini                 │
+│  ├── compare_sql_approaches  ──► GPT-4o-mini                 │
+│  ├── diagnose_sql_error      ──► GPT-4o-mini                 │
+│  ├── generate_schema_diagram ──► GPT-4o-mini                 │
+│  └── generate_flashcards     ──► GPT-4o-mini                 │
+└──────────────────────────────────────────────────────────────┘
 ```
+
+---
+
+## File Structure
+
+```
+learn-ai-udemy/
+├── apps/
+│   ├── dbms_assistant/
+│   │   ├── config.py        # PG_CONFIG, VECTOR_STORE_DIR, SYSTEM_PROMPT
+│   │   ├── tools.py         # All @tool decorated agent functions (8 tools)
+│   │   ├── evaluator.py     # evaluate_student_sql, analyze_query_plan, track_learning_progress
+│   │   ├── routing.py       # is_sql_submission, is_hint_request
+│   │   ├── agent.py         # build_agent, invoke_agent (LangGraph ReAct)
+│   │   └── ui.py            # Streamlit UI — entry point
+│   └── intro_chatbot/
+│       └── app.py           # Simple RAG chatbot for Intro to AI course
+├── pipeline/
+│   └── process_document.py  # PDF → Chroma vector store builder
+├── data/
+│   ├── dbms/
+│   │   ├── DATABASE_MANAGEMENT_SYSTEMS.pdf
+│   │   └── chroma.sqlite3   # Built by pipeline/process_document.py
+│   └── intro-to-ai/
+│       ├── Intro_to_AI_transcript.pdf
+│       └── chroma.sqlite3
+├── docs/
+│   └── dbms_agent.md        # This file
+├── notebooks/               # Experimental notebooks (finetune, RAG, GPT from scratch)
+├── tests/
+│   ├── conftest.py          # Streamlit stub + session state reset fixture
+│   └── test_dbms_agent.py   # 47 unit tests, zero API cost
+├── .env                     # OPENAI_API_KEY (never committed)
+├── conftest.py              # Root conftest — adds project root to sys.path
+├── pytest.ini
+└── requirements.txt
+```
+
+---
+
+## Module Responsibilities
+
+### `apps/dbms_assistant/config.py`
+Single source of truth for all configuration:
+- `VECTOR_STORE_DIR` — path to the Chroma vector store for DBMS content
+- `PG_CONFIG` — PostgreSQL connection parameters
+- `SYSTEM_PROMPT` — full agent instruction set including all tool descriptions and behavioral guidelines
+
+### `apps/dbms_assistant/tools.py`
+All `@tool` decorated functions registered with the LangGraph agent. Each tool's docstring is what the agent reads to decide when to invoke it. Also contains `load_retriever()` cached with `@st.cache_resource`.
+
+### `apps/dbms_assistant/evaluator.py`
+Plain Python functions called directly from the UI layer — **not agent tools**. These functions access PostgreSQL and `st.session_state` directly, which would cause LangGraph `ToolMessage` history mismatches if registered as tools.
+
+### `apps/dbms_assistant/routing.py`
+Two lightweight routing helpers used by the UI to decide how to handle each user message before invoking the agent.
+
+### `apps/dbms_assistant/agent.py`
+Builds and caches the LangGraph ReAct agent. `invoke_agent()` handles thread-based memory via `MemorySaver` and extracts the final non-tool-call `AIMessage` from the result.
+
+### `apps/dbms_assistant/ui.py`
+Streamlit entry point. Owns the full UI rendering loop: sidebar workbook panel, chat history, starter prompts, and the routing logic that decides between SQL evaluation, hint serving, and agent invocation.
 
 ---
 
@@ -56,84 +126,82 @@ The DBMS AI Learning Assistant is a Streamlit-based AI agent that helps technica
 | Retrieval Strategy | MMR (Maximal Marginal Relevance), k=4, lambda=0.7 |
 | Chunk Types | `theory`, `code`, `image` (with GPT-generated descriptions) |
 
-The vector store is built separately using `process_document.py`. The agent queries it via the `search_dbms_knowledge` tool for all conceptual DBMS questions.
+The vector store is built once using `pipeline/process_document.py`. The agent queries it via `search_dbms_knowledge` for all conceptual DBMS questions. MMR is used over standard similarity search to reduce redundant chunks in results.
 
 ---
 
 ### Agent Tools
 
+All tools live in `apps/dbms_assistant/tools.py` and are registered in `build_agent()` in `apps/dbms_assistant/agent.py`.
+
 #### `search_dbms_knowledge(query)`
-Retrieves relevant chunks from the DBMS vector store using MMR search. Returns page number, content type, and text for each result. Always called before answering conceptual questions.
+Retrieves relevant chunks from the DBMS Chroma vector store using MMR search (k=4, lambda=0.7). Returns page number, content type, and text for each result. Always called before answering conceptual questions.
 
 #### `explain_sql(sql_query)`
-Sends a SQL query to GPT-4o-mini with a structured prompt to break it down clause by clause. Does not use RAG — purely LLM-based.
+Sends a SQL query to GPT-4o-mini with a structured prompt to break it down clause by clause. Covers expected output and behavior. Does not use RAG — purely LLM-based.
 
 #### `generate_quiz(topic)`
-Generates a 3-question multiple choice quiz on any DBMS topic. Questions are progressively harder. Includes answers and explanations.
+Generates a 3-question multiple choice quiz on any DBMS topic. Questions are progressively harder with answers and explanations.
 
 #### `create_workbook(topic)`
-Generates a multi-step SQL workbook. Returns only the schema and problem statements to the agent — `expected_sql` and `hints` are stored in `st.session_state` and never exposed to the agent.
+Generates a multi-step SQL workbook with shared schema, seed data, and 3 steps (2 SELECT + 1 DML). Returns only schema and problem statements to the agent — `expected_sql` and `hints` are stored in `st.session_state` and never exposed to the agent or the LLM.
 
-**Workbook JSON structure (internal):**
-```json
-{
-  "topic": "SQL aggregations",
-  "schema_sql": "CREATE TABLE ...",
-  "seed_sql": "INSERT INTO ...",
-  "steps": [
-    {
-      "step": 1,
-      "query_type": "SELECT",
-      "problem": "Find the total sales per department",
-      "expected_sql": "SELECT department, SUM(sales) FROM ...",
-      "hints": [
-        "Think about how to group rows",
-        "You need GROUP BY and an aggregate function",
-        "Try: SELECT department, SUM(sales) FROM orders GROUP BY department"
-      ]
-    },
-    {
-      "step": 2,
-      "query_type": "SELECT",
-      "problem": "...",
-      "expected_sql": "...",
-      "hints": ["...", "...", "..."]
-    },
-    {
-      "step": 3,
-      "query_type": "DML",
-      "problem": "Update all orders with sales > 1000 to status = 'premium'",
-      "expected_sql": "UPDATE orders SET status = 'premium' WHERE sales > 1000",
-      "hints": ["...", "...", "..."]
-    }
-  ]
-}
-```
+#### `compare_sql_approaches(sql_query)`
+Given a correct SQL query, generates 1-2 alternative approaches (subquery vs JOIN vs CTE) with structural differences and readability/performance trade-offs. Called proactively after a correct submission.
+
+#### `diagnose_sql_error(sql_query, error_message)`
+Takes a student's SQL and a raw Postgres error message. Explains what went wrong, why it happened, and gives a directional fix — without revealing the correct solution. Called by the agent when the UI routing layer detects a SQL execution error.
+
+#### `generate_schema_diagram(schema_sql)`
+Produces a text-based ERD from CREATE TABLE SQL showing columns, data types, PKs, FKs, and relationships in ASCII format. Called when a student asks to visualize or understand the workbook schema.
+
+#### `generate_flashcards(topic)`
+Generates 5 flashcard pairs (term → definition + example) for any DBMS topic, progressively more nuanced. Suggested when a student wants to review or memorize key concepts.
 
 ---
 
-### SQL Evaluation (`evaluate_student_sql`)
+### UI-Layer Functions (not agent tools)
 
-This is a plain Python function — **not an agent tool** — called directly from the UI layer. This avoids the LangGraph `ToolMessage` history mismatch issue.
+These live in `apps/dbms_assistant/evaluator.py` and are called directly from `ui.py`. They are intentionally kept out of the agent tool registry to avoid the LangGraph `ToolMessage` history mismatch — when a `@tool` function writes to `st.session_state`, LangGraph's `MemorySaver` replays the tool call on the next Streamlit rerun, causing a `ValueError: Found AIMessages with tool_calls that do not have a corresponding ToolMessage`.
+
+#### `evaluate_student_sql(student_sql)`
+Runs student SQL against the workbook schema in a rolled-back Postgres transaction.
+- **SELECT**: compares result sets (order-independent via `sorted()`) and column names
+- **DML**: captures before/after table state for all tables, compares expected vs student state
+
+#### `analyze_query_plan(student_sql)`
+Runs `EXPLAIN ANALYZE` on a correct submission inside a rolled-back transaction, then uses GPT-4o-mini to interpret the plan — scan strategy, most expensive operation, and one performance suggestion. Result is appended to the agent's response after a correct submission.
+
+#### `track_learning_progress()`
+Reads `step_results` from session state after workbook completion. Generates a personalized summary: what was mastered, where the student struggled (based on attempts and hints used), and the next recommended topic. Displayed in the sidebar as a learning insights panel.
+
+---
+
+### SQL Evaluation Engine
+
+All queries run inside a single transaction that is **always rolled back** — no data ever persists in the database.
 
 **SELECT evaluation:**
-- Runs `expected_sql` and `student_sql` against the seeded schema
-- Compares result sets (order-independent via `sorted()`)
-- Compares column names
+1. Execute `schema_sql` + `seed_sql`
+2. Run `expected_sql`, capture rows and column names
+3. Run `student_sql`, capture rows and column names
+4. Compare: `sorted(student_rows) == sorted(expected_rows)` and column names match
+5. Rollback
 
 **DML evaluation:**
-- Captures table state before any changes
-- Runs `expected_sql`, captures after state
-- Rolls back, re-seeds, runs `student_sql`, captures after state
-- Compares expected after state vs student after state table by table
-
-All queries run inside a single transaction that is **always rolled back** — no data is ever persisted.
+1. Execute `schema_sql` + `seed_sql`
+2. Capture `before_state` for all tables
+3. Run `expected_sql`, capture `expected_after` for all tables
+4. Rollback, re-execute `schema_sql` + `seed_sql`
+5. Run `student_sql`, capture `student_after` for all tables
+6. Compare `student_after == expected_after` table by table
+7. Rollback
 
 ---
 
 ### Progressive Hint System
 
-Hints are stored per step in `st.session_state.active_workbook["steps"][i]["hints"]` — a list of 3 strings going from vague to near-solution.
+Hints are stored per step in `st.session_state.active_workbook["steps"][i]["hints"]` — a list of 3 strings going from vague to near-solution. They are never sent to the agent.
 
 | Hint Level | Style |
 |---|---|
@@ -141,7 +209,7 @@ Hints are stored per step in `st.session_state.active_workbook["steps"][i]["hint
 | Hint 2 | Clause-level — which specific clause or function |
 | Hint 3 | Near-solution — partial query shown |
 
-The UI tracks `hint_level` per step. When the student types "hint", "help me", "stuck", etc., the next hint is served directly from session state without calling the agent.
+The UI tracks `hint_level` per step. When the student types "hint", "help me", "stuck", etc., `is_hint_request()` intercepts the message and serves the next hint directly from session state — no agent call is made.
 
 ---
 
@@ -151,28 +219,97 @@ The UI tracks `hint_level` per step. When the student types "hint", "help me", "
 create_workbook("topic")
         │
         ▼
-  Step 1 presented
+  Step 1 presented (SELECT)
         │
    student submits SQL
         │
         ▼
   evaluate_student_sql()
         │
-   ┌────┴────┐
-correct?    incorrect?
-   │              │
-advance       encourage +
-to Step 2     hint available
-        │
-   Step 2 presented
+   ┌────┴────────────────┐
+correct?              incorrect?
+   │                       │
+analyze_query_plan()   encourage +
+   │                   hint available
+   │                       │
+   │              student re-submits
+   │
+advance to Step 2
         │
        ...
         │
    Step N complete
         │
         ▼
-  Completion Summary
-  (attempts, hints used per step)
+  track_learning_progress()
+  Learning insights shown in sidebar
+```
+
+**Workbook JSON structure (stored in session state, never sent to agent):**
+```json
+{
+  "topic": "SQL aggregations",
+  "schema_sql": "CREATE TABLE orders (...)",
+  "seed_sql": "INSERT INTO orders VALUES (...)",
+  "steps": [
+    {
+      "step": 1,
+      "query_type": "SELECT",
+      "problem": "Find total sales per department",
+      "expected_sql": "SELECT department, SUM(sales) FROM orders GROUP BY department",
+      "hints": [
+        "Think about how to group rows",
+        "You need GROUP BY and an aggregate function",
+        "Try: SELECT department, SUM(...) FROM orders GROUP BY department"
+      ]
+    },
+    { "step": 2, "query_type": "SELECT", "..." : "..." },
+    { "step": 3, "query_type": "DML", "..." : "..." }
+  ]
+}
+```
+
+**What the agent receives (no secrets):**
+```json
+{
+  "topic": "SQL aggregations",
+  "schema_sql": "CREATE TABLE orders (...)",
+  "total_steps": 3,
+  "steps": [
+    { "step": 1, "query_type": "SELECT", "problem": "Find total sales per department" },
+    { "step": 2, "query_type": "SELECT", "problem": "..." },
+    { "step": 3, "query_type": "DML",    "problem": "..." }
+  ]
+}
+```
+
+---
+
+### UI Routing Logic
+
+`routing.py` provides two functions used by `ui.py` to intercept messages before they reach the agent:
+
+**`is_sql_submission(text)`**
+Returns `True` if:
+- An active workbook exists in session state
+- The current step index is within bounds
+- The text contains a SQL keyword (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `WITH`)
+
+**`is_hint_request(text)`**
+Returns `True` if the text contains hint-seeking phrases: `hint`, `clue`, `help me`, `stuck`, `don't know`.
+
+The full routing decision tree in `ui.py`:
+```
+user_input
+    │
+    ├── is_sql_submission()? ──► evaluate_student_sql()
+    │                              ├── correct  ──► analyze_query_plan() + advance step
+    │                              ├── incorrect ──► agent feedback
+    │                              └── error    ──► agent calls diagnose_sql_error()
+    │
+    ├── is_hint_request()? ──► serve from session_state (no agent call)
+    │
+    └── else ──► invoke_agent()
 ```
 
 ---
@@ -183,11 +320,12 @@ to Step 2     hint available
 |---|---|---|
 | `messages` | `list[HumanMessage \| AIMessage]` | Chat history for UI rendering |
 | `thread_id` | `str` | LangGraph MemorySaver thread identifier |
-| `active_workbook` | `dict` | Full workbook including expected_sql and hints |
+| `active_workbook` | `dict` | Full workbook including `expected_sql` and `hints` |
 | `current_step` | `int` | 0-based index of the current workbook step |
 | `hint_level` | `int` | Number of hints revealed for the current step |
 | `attempts` | `int` | Number of SQL submissions for the current step |
 | `step_results` | `list[dict]` | Per-step result: `{correct, attempts, hints_used}` |
+| `pending_input` | `str` | Starter prompt clicked — consumed on next rerun |
 
 ---
 
@@ -195,7 +333,7 @@ to Step 2     hint available
 
 The agent connects to a local PostgreSQL instance (Postgres.app on macOS).
 
-**Default config (`PG_CONFIG` in `dbms_agent.py`):**
+**Config in `apps/dbms_assistant/config.py`:**
 ```python
 PG_CONFIG = {
     "host": "localhost",
@@ -205,13 +343,13 @@ PG_CONFIG = {
 }
 ```
 
-Update `user` to match your local Postgres username. All workbook queries run in a rolled-back transaction — no permanent schema or data changes are made.
+Update `user` to match your local Postgres username. All workbook queries run in rolled-back transactions — no permanent schema or data changes are ever made.
 
 ---
 
 ## Environment Variables
 
-Set in `.env` at the project root:
+Set in `.env` at the project root (never committed):
 
 ```env
 OPENAI_API_KEY=<your_openai_api_key>
@@ -219,49 +357,90 @@ OPENAI_API_KEY=<your_openai_api_key>
 
 ---
 
-## Running the App
+## Running the Apps
 
 ```bash
-# Install dependencies
-pip install -r requirements.txt
+# Activate venv
+source venv/bin/activate
 
-# Build the DBMS vector store (only needed once)
-python process_document.py data/dbms/DATABASE_MANAGEMENT_SYSTEMS.pdf data/dbms
+# DBMS Learning Assistant
+streamlit run apps/dbms_assistant/ui.py
 
-# Run the assistant
-streamlit run dbms_agent.py
+# Intro to AI Chatbot
+streamlit run apps/intro_chatbot/app.py
 ```
 
 ---
 
-## File Structure
+## Building the Vector Stores
 
+Run once after cloning, or whenever new course material is added:
+
+```bash
+# DBMS assistant
+python pipeline/process_document.py data/dbms/DATABASE_MANAGEMENT_SYSTEMS.pdf data/dbms
+
+# Intro to AI chatbot
+python pipeline/process_document.py data/intro-to-ai/Intro_to_AI_transcript.pdf data/intro-to-ai
 ```
-learn-ai-udemy/
-├── dbms_agent.py           # Main agent + Streamlit UI
-├── process_document.py     # PDF → Chroma vector store builder
-├── requirements.txt        # Python dependencies
-├── .env                    # API keys
-├── data/
-│   └── dbms/
-│       ├── DATABASE_MANAGEMENT_SYSTEMS.pdf
-│       └── chroma.sqlite3  # Vector store
-└── docs/
-    └── dbms_agent.md       # This file
+
+`process_document.py` extracts theory, code, and image chunks from the PDF (with OCR fallback for scanned pages), splits theory chunks with `TokenTextSplitter`, and upserts all chunks into the Chroma vector store at the given output directory.
+
+---
+
+## Running Tests
+
+```bash
+source venv/bin/activate
+pytest tests/ -v
 ```
+
+- 47 tests across 9 test classes
+- Zero API cost — all OpenAI, Chroma, and PostgreSQL calls are mocked
+- Streamlit is stubbed via `tests/conftest.py` — no running server needed
+
+| Class | What it covers |
+|---|---|
+| `TestSearchDbmsKnowledge` | RAG retrieval, empty results, multi-doc formatting |
+| `TestExplainSql` | LLM call, prompt content |
+| `TestGenerateQuiz` | Quiz content, topic in prompt |
+| `TestCreateWorkbook` | Solution hiding, session state, JSON parsing, fence stripping |
+| `TestGetTableNames` | Single/multi table, IF NOT EXISTS, case insensitivity |
+| `TestEvaluateStudentSql` | Correct/incorrect SELECT, DML, errors, rollback, connection close |
+| `TestIsSqlSubmission` | SQL keyword detection, workbook state checks |
+| `TestIsHintRequest` | Hint phrase detection |
+| `TestInvokeAgent` | Last AI message extraction, tool call skipping |
 
 ---
 
 ## Extending the Agent
 
-To add a new tool:
-1. Define a function decorated with `@tool` with a clear docstring (the agent reads this to decide when to call it)
-2. Add it to the `tools` list in `build_agent()`
-3. Add a bullet point describing it in `SYSTEM_PROMPT`
-4. Clear `@st.cache_resource` by restarting the app
+### Add a new agent tool
+1. Define a function with `@tool` decorator in `apps/dbms_assistant/tools.py` — the docstring is what the agent reads to decide when to call it
+2. Add it to the `tools` list in `build_agent()` in `apps/dbms_assistant/agent.py`
+3. Add a bullet describing it in `SYSTEM_PROMPT` in `apps/dbms_assistant/config.py`
+4. Restart the app to clear `@st.cache_resource`
 
-To add more course material to RAG:
+### Add a UI-layer function (Postgres or session state access)
+1. Add the function to `apps/dbms_assistant/evaluator.py`
+2. Import and call it directly from `apps/dbms_assistant/ui.py`
+3. Do NOT register it as a `@tool` — this avoids the LangGraph ToolMessage history mismatch
+
+### Add more course material to RAG
 ```bash
-python process_document.py data/new_book.pdf data/dbms
+python pipeline/process_document.py data/new_book.pdf data/dbms
 ```
-This appends new chunks to the existing Chroma vector store.
+This appends new chunks to the existing Chroma vector store without rebuilding from scratch.
+
+---
+
+## Design Decisions
+
+### Why are evaluation functions not agent tools?
+When a `@tool` function writes to `st.session_state`, LangGraph's `MemorySaver` replays the tool call on the next Streamlit rerun. This causes a `ValueError: Found AIMessages with tool_calls that do not have a corresponding ToolMessage` because the replayed tool call has no matching response in the new message thread. Moving all Postgres and session state access to plain UI-layer functions eliminates this entirely.
+
+### Why is `expected_sql` never sent to the agent?
+The agent uses `MemorySaver` which persists the full message history per `thread_id`. If `expected_sql` were included in any message, it would be visible in the conversation history and the agent could inadvertently reveal it. Storing it only in `st.session_state` keeps it completely out of the LLM context.
+
+### Why MMR over standard similarity search?
+DBMS course material has many near-duplicate chunks (e.g., repeated definitions across chapters). MMR (Maximal Marginal Relevance) balances relevance with diversity, returning chunks that are both relevant to the query and different from each other — giving the agent broader context per retrieval call.
