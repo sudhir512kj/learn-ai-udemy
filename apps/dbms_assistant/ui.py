@@ -125,34 +125,37 @@ if not st.session_state.messages:
             st.session_state.pending_input = prompt
             st.rerun()
 
+
 # ── Human-in-the-loop: SQL approval banner ───────────────────────────────────
-if "pending_sql_approval" in st.session_state:
+def _approve_sql():
     pending_sql = st.session_state.pending_sql_approval
+    conn = None
+    try:
+        conn = psycopg2.connect(**PG_CONFIG)
+        conn.autocommit = True
+        cur = conn.cursor()
+        cur.execute(pending_sql)
+        affected = cur.rowcount
+        st.session_state.messages.append(AIMessage(content=f"✅ Executed successfully. Rows affected: {affected}"))
+    except Exception as e:
+        st.session_state.messages.append(AIMessage(content=f"❌ Execution failed: {e}"))
+    finally:
+        if conn:
+            conn.close()
+    del st.session_state.pending_sql_approval
+
+
+def _reject_sql():
+    st.session_state.messages.append(AIMessage(content="🚫 SQL execution rejected by user."))
+    del st.session_state.pending_sql_approval
+
+
+if "pending_sql_approval" in st.session_state:
     st.warning("⚠️ **Agent wants to run a mutating SQL statement. Approve or reject it.**")
-    st.code(pending_sql, language="sql")
+    st.code(st.session_state.pending_sql_approval, language="sql")
     col_approve, col_reject = st.columns(2)
-    if col_approve.button("✅ Approve & Run", type="primary", use_container_width=True):
-        conn = None
-        try:
-            conn = psycopg2.connect(**PG_CONFIG)
-            conn.autocommit = True
-            cur = conn.cursor()
-            cur.execute(pending_sql)
-            affected = cur.rowcount
-            result_msg = f"✅ Executed successfully. Rows affected: {affected}"
-        except Exception as e:
-            result_msg = f"❌ Execution failed: {e}"
-        finally:
-            if conn:
-                conn.close()
-        del st.session_state.pending_sql_approval
-        st.session_state.messages.append(AIMessage(content=result_msg))
-        st.rerun()
-    if col_reject.button("❌ Reject", use_container_width=True):
-        del st.session_state.pending_sql_approval
-        reject_msg = "🚫 SQL execution rejected by user."
-        st.session_state.messages.append(AIMessage(content=reject_msg))
-        st.rerun()
+    col_approve.button("✅ Approve & Run", type="primary", use_container_width=True, on_click=_approve_sql)
+    col_reject.button("❌ Reject", use_container_width=True, on_click=_reject_sql)
 
 user_input = st.chat_input("Ask anything about DBMS...")
 if "pending_input" in st.session_state:
