@@ -1,6 +1,6 @@
 import streamlit as st
 from langchain_openai import ChatOpenAI
-from langchain_core.messages import HumanMessage, AIMessage
+from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
 from langgraph.prebuilt import create_react_agent
 from langgraph.checkpoint.memory import MemorySaver
 
@@ -16,6 +16,7 @@ from apps.dbms_assistant.tools import (
     generate_flashcards,
     query_postgres,
     execute_postgres,
+    PENDING_APPROVAL_PREFIX,
 )
 
 
@@ -38,11 +39,20 @@ def build_agent():
     return create_react_agent(model=llm, tools=tools, checkpointer=memory, prompt=SYSTEM_PROMPT)
 
 
-def invoke_agent(user_message: str, thread_id: str) -> str:
+def invoke_agent(user_message: str, thread_id: str) -> tuple[str, str | None]:
     agent = build_agent()
     config = {"configurable": {"thread_id": thread_id}}
     result = agent.invoke({"messages": [HumanMessage(content=user_message)]}, config=config)
-    return next(
-        msg.content for msg in reversed(result["messages"])
+    messages = result["messages"]
+
+    pending_sql = None
+    for msg in messages:
+        if isinstance(msg, ToolMessage) and msg.content.startswith(PENDING_APPROVAL_PREFIX):
+            pending_sql = msg.content[len(PENDING_APPROVAL_PREFIX):].split("\n")[0].strip()
+            break
+
+    response = next(
+        msg.content for msg in reversed(messages)
         if isinstance(msg, AIMessage) and not msg.tool_calls
     )
+    return response, pending_sql

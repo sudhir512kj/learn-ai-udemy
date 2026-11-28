@@ -401,8 +401,9 @@ class TestInvokeAgent:
             ]
         }
         with patch("apps.dbms_assistant.agent.build_agent", return_value=mock_agent):
-            result = invoke_agent("What is a join?", "thread-1")
+            result, pending_sql = invoke_agent("What is a join?", "thread-1")
         assert result == "A join combines rows from two tables."
+        assert pending_sql is None
 
     def test_skips_tool_call_messages(self):
         from langchain_core.messages import AIMessage
@@ -412,5 +413,6 @@ class TestInvokeAgent:
         mock_agent = MagicMock()
         mock_agent.invoke.return_value = {"messages": [tool_msg, final_msg]}
         with patch("apps.dbms_assistant.agent.build_agent", return_value=mock_agent):
-            result = invoke_agent("explain indexing", "thread-1")
+            result, pending_sql = invoke_agent("explain indexing", "thread-1")
         assert result == "Final answer."
+        assert pending_sql is None

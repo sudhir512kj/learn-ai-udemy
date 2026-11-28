@@ -25,7 +25,6 @@ from apps.dbms_assistant.agent import invoke_agent
 from apps.dbms_assistant.evaluator import evaluate_student_sql, analyze_query_plan, track_learning_progress
 from apps.dbms_assistant.routing import is_sql_submission, is_hint_request
 from apps.dbms_assistant.config import PG_CONFIG
-from apps.dbms_assistant.tools import PENDING_APPROVAL_PREFIX
 
 load_dotenv()
 
@@ -166,6 +165,7 @@ if user_input:
 
     with st.spinner("Thinking..."):
         try:
+            pending_sql = None
             if is_sql_submission(user_input):
                 st.session_state.attempts = st.session_state.get("attempts", 0) + 1
                 eval_result = evaluate_student_sql(user_input)
@@ -182,7 +182,7 @@ if user_input:
                     f"If correct, congratulate them and show the expected_sql from the result. "
                     f"If incorrect, encourage them and give a conceptual hint without revealing the solution."
                 )
-                response = invoke_agent(agent_message, st.session_state.thread_id)
+                response, pending_sql = invoke_agent(agent_message, st.session_state.thread_id)
 
                 if eval_result.get("status") == "correct":
                     results = st.session_state.get("step_results", [])
@@ -211,7 +211,7 @@ if user_input:
                         f"Use the `diagnose_sql_error` tool to explain the error clearly, "
                         f"then encourage the student to try again."
                     )
-                    response = invoke_agent(agent_message, st.session_state.thread_id)
+                    response, pending_sql = invoke_agent(agent_message, st.session_state.thread_id)
 
             elif is_hint_request(user_input):
                 workbook = st.session_state.get("active_workbook")
@@ -225,14 +225,12 @@ if user_input:
                     else:
                         response = "You've used all available hints. Give it one more try — you're close!"
                 else:
-                    response = invoke_agent(user_input, st.session_state.thread_id)
+                    response, pending_sql = invoke_agent(user_input, st.session_state.thread_id)
             else:
-                response = invoke_agent(user_input, st.session_state.thread_id)
+                response, pending_sql = invoke_agent(user_input, st.session_state.thread_id)
 
-            # Detect pending approval sentinel — set session state on main thread
-            if response.startswith(PENDING_APPROVAL_PREFIX):
-                sql = response[len(PENDING_APPROVAL_PREFIX):].split("\n")[0].strip()
-                st.session_state.pending_sql_approval = sql
+            if pending_sql:
+                st.session_state.pending_sql_approval = pending_sql
 
         except StopIteration:
             response = "⚠️ I wasn't able to generate a response. Please try rephrasing your question."
