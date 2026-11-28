@@ -7,18 +7,16 @@ from apps.dbms_assistant.config import SYSTEM_PROMPT
 from apps.dbms_assistant.tools import (
     search_dbms_knowledge,
     explain_sql,
-    generate_quiz,
     create_workbook,
     compare_sql_approaches,
     diagnose_sql_error,
     generate_schema_diagram,
-    generate_flashcards,
     query_postgres,
     execute_postgres,
     PENDING_APPROVAL_PREFIX,
 )
+from apps.shared.study_tools import generate_quiz, generate_flashcards
 from apps.shared.agent_builder import (
-    build_agent as _build_agent,
     invoke_agent as _invoke_agent,
     notify_agent_approval as _notify_agent_approval,
 )

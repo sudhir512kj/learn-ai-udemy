@@ -14,8 +14,12 @@ from apps.dbms_assistant.tools import (
     search_dbms_knowledge,
     explain_sql,
     create_workbook,
+    compare_sql_approaches,
+    diagnose_sql_error,
+    generate_schema_diagram,
+    query_postgres,
 )
-from apps.shared.study_tools import generate_quiz
+from apps.shared.study_tools import generate_quiz, generate_flashcards
 from apps.dbms_assistant.evaluator import evaluate_student_sql, _get_table_names
 from apps.dbms_assistant.routing import is_sql_submission, is_hint_request
 from apps.dbms_assistant.agent import invoke_agent
@@ -117,9 +121,6 @@ class TestExplainSql:
             explain_sql.invoke({"sql_query": "SELECT id FROM orders"})
         prompt_content = mock_llm.invoke.call_args[0][0][0].content
         assert "SELECT id FROM orders" in prompt_content
-
-
-# ── 2b. generate_quiz (shared) ─────────────────────────────────────────────────
 
 
 # ── 3. generate_quiz ───────────────────────────────────────────────────────────
@@ -419,3 +420,174 @@ class TestInvokeAgent:
             result, pending_sql = invoke_agent("explain indexing", "thread-1")
         assert result == "Final answer."
         assert pending_sql is None
+
+
+# ── 10. generate_flashcards (shared) ──────────────────────────────────────────
+
+class TestGenerateFlashcards:
+
+    def test_returns_flashcard_content(self):
+        mock_llm = MagicMock()
+        mock_llm.invoke.return_value = MagicMock(content="Card 1\nTerm: ACID\nDefinition: ...")
+        with patch("apps.shared.study_tools.ChatOpenAI", return_value=mock_llm):
+            result = generate_flashcards.invoke({"topic": "transactions"})
+        assert "Card 1" in result
+
+    def test_topic_included_in_prompt(self):
+        mock_llm = MagicMock()
+        mock_llm.invoke.return_value = MagicMock(content="flashcard content")
+        with patch("apps.shared.study_tools.ChatOpenAI", return_value=mock_llm):
+            generate_flashcards.invoke({"topic": "indexing"})
+        prompt_content = mock_llm.invoke.call_args[0][0][0].content
+        assert "indexing" in prompt_content
+
+
+# ── 11. compare_sql_approaches ───────────────────────────────────────────────
+
+class TestCompareSqlApproaches:
+
+    def test_returns_alternatives(self):
+        mock_llm = MagicMock()
+        mock_llm.invoke.return_value = MagicMock(content="Alternative 1: use CTE")
+        with patch("apps.dbms_assistant.tools.ChatOpenAI", return_value=mock_llm):
+            result = compare_sql_approaches.invoke({"sql_query": "SELECT * FROM orders"})
+        assert "Alternative" in result
+
+    def test_sql_in_prompt(self):
+        mock_llm = MagicMock()
+        mock_llm.invoke.return_value = MagicMock(content="alternatives")
+        with patch("apps.dbms_assistant.tools.ChatOpenAI", return_value=mock_llm):
+            compare_sql_approaches.invoke({"sql_query": "SELECT id FROM orders"})
+        assert "SELECT id FROM orders" in mock_llm.invoke.call_args[0][0][0].content
+
+
+# ── 12. diagnose_sql_error ────────────────────────────────────────────────────
+
+class TestDiagnoseSqlError:
+
+    def test_returns_diagnosis(self):
+        mock_llm = MagicMock()
+        mock_llm.invoke.return_value = MagicMock(content="The error means column does not exist.")
+        with patch("apps.dbms_assistant.tools.ChatOpenAI", return_value=mock_llm):
+            result = diagnose_sql_error.invoke({
+                "sql_query": "SELECT x FROM t",
+                "error_message": 'column "x" does not exist',
+            })
+        assert "error" in result.lower()
+
+    def test_error_and_sql_in_prompt(self):
+        mock_llm = MagicMock()
+        mock_llm.invoke.return_value = MagicMock(content="diagnosis")
+        with patch("apps.dbms_assistant.tools.ChatOpenAI", return_value=mock_llm):
+            diagnose_sql_error.invoke({
+                "sql_query": "SELECT bad FROM t",
+                "error_message": "syntax error",
+            })
+        prompt = mock_llm.invoke.call_args[0][0][0].content
+        assert "SELECT bad FROM t" in prompt
+        assert "syntax error" in prompt
+
+
+# ── 13. generate_schema_diagram ───────────────────────────────────────────────
+
+class TestGenerateSchemaDiagram:
+
+    def test_returns_diagram(self):
+        mock_llm = MagicMock()
+        mock_llm.invoke.return_value = MagicMock(content="+----+\n| id |\n+----+")
+        with patch("apps.dbms_assistant.tools.ChatOpenAI", return_value=mock_llm):
+            result = generate_schema_diagram.invoke(
+                {"schema_sql": "CREATE TABLE orders (id INT PRIMARY KEY)"}
+            )
+        assert "+" in result
+
+
+# ── 14. query_postgres ────────────────────────────────────────────────────────
+
+class TestQueryPostgres:
+
+    def test_redirects_mutating_sql(self):
+        result = query_postgres.invoke({"sql": "INSERT INTO t VALUES (1)"})
+        assert "execute_postgres" in result
+
+    def test_returns_no_rows_message(self):
+        conn = MagicMock()
+        cur = MagicMock()
+        cur.description = [("id",)]
+        cur.fetchall.return_value = []
+        conn.cursor.return_value = cur
+        with patch("apps.dbms_assistant.tools.psycopg2.connect", return_value=conn):
+            result = query_postgres.invoke({"sql": "SELECT id FROM t"})
+        assert "no rows" in result
+
+    def test_returns_formatted_table(self):
+        conn = MagicMock()
+        cur = MagicMock()
+        cur.description = [("id",), ("name",)]
+        cur.fetchall.return_value = [(1, "Alice")]
+        conn.cursor.return_value = cur
+        with patch("apps.dbms_assistant.tools.psycopg2.connect", return_value=conn):
+            result = query_postgres.invoke({"sql": "SELECT id, name FROM t"})
+        assert "Alice" in result
+        assert "(1 row)" in result
+
+    def test_connection_error(self):
+        import psycopg2
+        with patch(
+            "apps.dbms_assistant.tools.psycopg2.connect",
+            side_effect=psycopg2.OperationalError("refused"),
+        ):
+            result = query_postgres.invoke({"sql": "SELECT 1"})
+        assert "Connection error" in result
+
+
+class TestSharedInvokeAgent:
+
+    def test_detects_pending_approval_sentinel(self):
+        from langchain_core.messages import AIMessage, ToolMessage
+        from apps.shared.agent_builder import invoke_agent as shared_invoke
+
+        tool_msg = ToolMessage(
+            content="PENDING_APPROVAL:INSERT INTO t VALUES (1)\nneeds approval",
+            tool_call_id="1",
+        )
+        final_msg = AIMessage(content="Awaiting your approval.")
+        mock_agent = MagicMock()
+        mock_agent.get_state.return_value = MagicMock(values={"messages": []})
+        mock_agent.invoke.return_value = {"messages": [tool_msg, final_msg]}
+
+        with patch("apps.shared.agent_builder.build_agent", return_value=mock_agent):
+            response, pending = shared_invoke(
+                "insert a row", "t-1", "prompt", (),
+                pending_approval_prefix="PENDING_APPROVAL:",
+            )
+        assert pending == "INSERT INTO t VALUES (1)"
+        assert response == "Awaiting your approval."
+
+    def test_no_pending_when_prefix_empty(self):
+        from langchain_core.messages import AIMessage, ToolMessage
+        from apps.shared.agent_builder import invoke_agent as shared_invoke
+
+        tool_msg = ToolMessage(
+            content="PENDING_APPROVAL:INSERT INTO t VALUES (1)",
+            tool_call_id="1",
+        )
+        final_msg = AIMessage(content="Done.")
+        mock_agent = MagicMock()
+        mock_agent.get_state.return_value = MagicMock(values={"messages": []})
+        mock_agent.invoke.return_value = {"messages": [tool_msg, final_msg]}
+
+        with patch("apps.shared.agent_builder.build_agent", return_value=mock_agent):
+            response, pending = shared_invoke(
+                "do something", "t-1", "prompt", (), pending_approval_prefix="",
+            )
+        assert pending is None
+        assert response == "Done."
+
+    def test_notify_agent_approval_calls_update_state(self):
+        from apps.shared.agent_builder import notify_agent_approval
+
+        mock_agent = MagicMock()
+        with patch("apps.shared.agent_builder.build_agent", return_value=mock_agent):
+            notify_agent_approval("approved", "t-1", "prompt", ())
+        mock_agent.update_state.assert_called_once()

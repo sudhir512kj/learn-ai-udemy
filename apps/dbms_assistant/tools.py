@@ -13,7 +13,6 @@ from langchain_core.messages import HumanMessage
 
 from apps.dbms_assistant.config import VECTOR_STORE_DIR, PG_CONFIG
 from apps.shared.rag_tools import make_search_tool
-from apps.shared.study_tools import generate_quiz, generate_flashcards  # re-exported for agent registration
 
 # SQL keywords that mutate state — require human approval via execute_postgres
 _MUTATING = re.compile(
