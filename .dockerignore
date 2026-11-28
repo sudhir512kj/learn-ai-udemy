@@ -1,0 +1,54 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+
+# Virtual environment
+venv/
+.venv/
+env/
+
+# Secrets — never bake into image
+.env
+
+# Tests — not needed at runtime
+tests/
+.coverage
+htmlcov/
+.pytest_cache/
+pytest.ini
+requirements-dev.txt
+
+# Notebooks — not needed at runtime
+notebooks/
+
+# Intro chatbot — separate app, not part of dbms agent image
+apps/intro_chatbot/
+
+# Chroma vector store binaries — mounted as a volume at runtime
+data/dbms/chroma.sqlite3
+data/dbms/*/
+data/intro-to-ai/
+
+# Git
+.git/
+.gitignore
+.github/
+
+# Docs
+docs/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# Docker files themselves (no need to copy into image)
+Dockerfile
+docker-compose*.yml
+docker/

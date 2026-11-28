@@ -37,5 +37,8 @@ notebooks/.ipynb_checkpoints/
 *.swp
 *.swo
 
+# Docker local overrides — developer-specific, not committed
+docker-compose.override.yml
+
 # macOS
 .DS_Store

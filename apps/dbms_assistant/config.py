@@ -1,10 +1,15 @@
-VECTOR_STORE_DIR = "data/dbms"
+import os
+from urllib.parse import urlparse
 
+VECTOR_STORE_DIR = os.getenv("VECTOR_STORE_DIR", "data/dbms")
+
+_db = urlparse(os.getenv("DATABASE_URL", ""))
 PG_CONFIG = {
-    "host": "localhost",
-    "port": 5432,
-    "dbname": "postgres",
-    "user": "postgres",
+    "host": _db.hostname or "localhost",
+    "port": _db.port or 5432,
+    "dbname": (_db.path or "/postgres").lstrip("/") or "postgres",
+    "user": _db.username or "postgres",
+    "password": _db.password or "",
 }
 
 SYSTEM_PROMPT = """You are an expert DBMS tutor helping a technical student learn Database Management Systems.

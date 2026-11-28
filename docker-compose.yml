@@ -1,0 +1,72 @@
+services:
+
+  # ── PostgreSQL ───────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: dbms_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+    ports:
+      - "5432:5432"          # expose to host for local psql access
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ── Vector store builder ─────────────────────────────────────────────────────
+  # One-shot service: builds the Chroma vector store from the PDF and exits.
+  # Skipped on subsequent `docker compose up` if the store already exists
+  # (controlled by the profile — run manually when you need to rebuild).
+  vector-store-builder:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: final
+    container_name: dbms_vector_builder
+    profiles:
+      - build-vector-store        # only runs when: docker compose --profile build-vector-store up
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      VECTOR_STORE_DIR: data/dbms
+    volumes:
+      - chroma_data:/app/data/dbms
+      - ./data/dbms/DATABASE_MANAGEMENT_SYSTEMS.pdf:/app/data/dbms/DATABASE_MANAGEMENT_SYSTEMS.pdf:ro
+    command: >
+      python pipeline/process_document.py
+        data/dbms/DATABASE_MANAGEMENT_SYSTEMS.pdf
+        data/dbms
+
+  # ── DBMS Learning Assistant ──────────────────────────────────────────────────
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: final
+    container_name: dbms_app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      DATABASE_URL: postgresql://dbms_agent:dbms_agent_pass@postgres:5432/dbms_agent
+      VECTOR_STORE_DIR: data/dbms
+    volumes:
+      - chroma_data:/app/data/dbms   # shared with vector-store-builder
+    ports:
+      - "8501:8501"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8501/_stcore/health || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+volumes:
+  postgres_data:    # PostgreSQL data — persists across container restarts
+  chroma_data:      # Chroma vector store — persists across container restarts
