@@ -1,12 +1,19 @@
 import re
 import json
+import psycopg2
 import streamlit as st
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from langchain_chroma.vectorstores import Chroma
 from langchain_core.tools import tool
 from langchain_core.messages import HumanMessage
 
-from apps.dbms_assistant.config import VECTOR_STORE_DIR
+from apps.dbms_assistant.config import VECTOR_STORE_DIR, PG_CONFIG
+
+# SQL keywords that mutate state — blocked in query_postgres
+_BLOCKED = re.compile(
+    r"\b(INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|TRUNCATE|GRANT|REVOKE|VACUUM|COPY)\b",
+    re.IGNORECASE,
+)
 
 
 @st.cache_resource
@@ -155,6 +162,57 @@ Example: <short SQL snippet or real-world analogy>
 Cover key vocabulary, syntax patterns, and important distinctions (e.g., WHERE vs HAVING).
 Make them progressively more nuanced."""
     return llm.invoke([HumanMessage(content=prompt)]).content
+
+
+@tool
+def query_postgres(sql: str) -> str:
+    """
+    Run a read-only SQL query against the connected PostgreSQL database and return the results.
+    Use this to:
+    - List all databases: SELECT datname FROM pg_database;
+    - List tables in current database: SELECT tablename FROM pg_tables WHERE schemaname = 'public';
+    - Show columns of a table:
+      SELECT column_name, data_type FROM information_schema.columns WHERE table_name = '<table>';
+    - Show table sizes, row counts, indexes, constraints, or any other introspection query.
+    - Run any SELECT query the user asks for against their real database.
+    Only SELECT and introspection queries are allowed. INSERT, UPDATE, DELETE, DROP etc. are blocked.
+    """
+    if _BLOCKED.search(sql.strip()):
+        return (
+            "Blocked: only SELECT and read-only introspection queries are allowed. "
+            "Use the workbook system for INSERT/UPDATE/DELETE practice."
+        )
+    conn = None
+    try:
+        conn = psycopg2.connect(**PG_CONFIG)
+        conn.autocommit = True
+        cur = conn.cursor()
+        cur.execute(sql)
+        if cur.description is None:
+            return "Query executed successfully (no rows returned)."
+        cols = [desc[0] for desc in cur.description]
+        rows = cur.fetchall()
+        if not rows:
+            return "Query returned no rows."
+        # Format as a plain text table
+        col_widths = [max(len(c), max((len(str(r[i])) for r in rows), default=0))
+                      for i, c in enumerate(cols)]
+        sep = "+" + "+".join("-" * (w + 2) for w in col_widths) + "+"
+        header = "|" + "|".join(f" {c:<{col_widths[i]}} " for i, c in enumerate(cols)) + "|"
+        lines = [sep, header, sep]
+        for row in rows:
+            lines.append("|" + "|".join(f" {str(v):<{col_widths[i]}} " for i, v in enumerate(row)) + "|")
+        lines.append(sep)
+        suffix = "s" if len(rows) != 1 else ""
+        lines.append(f"({len(rows)} row{suffix})")
+        return "\n".join(lines)
+    except psycopg2.OperationalError as e:
+        return f"Connection error: {e}"
+    except Exception as e:
+        return f"Query error: {e}"
+    finally:
+        if conn:
+            conn.close()
 
 
 @tool
