@@ -15,6 +15,7 @@ from apps.dbms_assistant.tools import (
     generate_schema_diagram,
     generate_flashcards,
     query_postgres,
+    execute_postgres,
 )
 
 
@@ -31,6 +32,7 @@ def build_agent():
         generate_schema_diagram,
         generate_flashcards,
         query_postgres,
+        execute_postgres,
     ]
     memory = MemorySaver()
     return create_react_agent(model=llm, tools=tools, checkpointer=memory, prompt=SYSTEM_PROMPT)

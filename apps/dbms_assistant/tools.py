@@ -9,8 +9,8 @@ from langchain_core.messages import HumanMessage
 
 from apps.dbms_assistant.config import VECTOR_STORE_DIR, PG_CONFIG
 
-# SQL keywords that mutate state — blocked in query_postgres
-_BLOCKED = re.compile(
+# SQL keywords that mutate state — require human approval via execute_postgres
+_MUTATING = re.compile(
     r"\b(INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|TRUNCATE|GRANT|REVOKE|VACUUM|COPY)\b",
     re.IGNORECASE,
 )
@@ -167,7 +167,7 @@ Make them progressively more nuanced."""
 @tool
 def query_postgres(sql: str) -> str:
     """
-    Run a read-only SQL query against the connected PostgreSQL database and return the results.
+    Run a read-only SELECT or introspection query against the connected PostgreSQL database.
     Use this to:
     - List all databases: SELECT datname FROM pg_database;
     - List tables in current database: SELECT tablename FROM pg_tables WHERE schemaname = 'public';
@@ -175,12 +175,12 @@ def query_postgres(sql: str) -> str:
       SELECT column_name, data_type FROM information_schema.columns WHERE table_name = '<table>';
     - Show table sizes, row counts, indexes, constraints, or any other introspection query.
     - Run any SELECT query the user asks for against their real database.
-    Only SELECT and introspection queries are allowed. INSERT, UPDATE, DELETE, DROP etc. are blocked.
+    For INSERT, UPDATE, DELETE, DROP, CREATE or any mutating SQL use execute_postgres instead.
     """
-    if _BLOCKED.search(sql.strip()):
+    if _MUTATING.search(sql.strip()):
         return (
-            "Blocked: only SELECT and read-only introspection queries are allowed. "
-            "Use the workbook system for INSERT/UPDATE/DELETE practice."
+            "This query mutates data. Use the execute_postgres tool instead "
+            "so the user can approve it first."
         )
     conn = None
     try:
@@ -194,14 +194,15 @@ def query_postgres(sql: str) -> str:
         rows = cur.fetchall()
         if not rows:
             return "Query returned no rows."
-        # Format as a plain text table
         col_widths = [max(len(c), max((len(str(r[i])) for r in rows), default=0))
                       for i, c in enumerate(cols)]
         sep = "+" + "+".join("-" * (w + 2) for w in col_widths) + "+"
         header = "|" + "|".join(f" {c:<{col_widths[i]}} " for i, c in enumerate(cols)) + "|"
         lines = [sep, header, sep]
         for row in rows:
-            lines.append("|" + "|".join(f" {str(v):<{col_widths[i]}} " for i, v in enumerate(row)) + "|")
+            lines.append(
+                "|" + "|".join(f" {str(v):<{col_widths[i]}} " for i, v in enumerate(row)) + "|"
+            )
         lines.append(sep)
         suffix = "s" if len(rows) != 1 else ""
         lines.append(f"({len(rows)} row{suffix})")
@@ -213,6 +214,23 @@ def query_postgres(sql: str) -> str:
     finally:
         if conn:
             conn.close()
+
+
+@tool
+def execute_postgres(sql: str) -> str:
+    """
+    Request human approval to run a mutating SQL statement (INSERT, UPDATE, DELETE,
+    DROP, CREATE, ALTER, TRUNCATE, etc.) against the connected PostgreSQL database.
+    The query will NOT run immediately — it is held for the user to approve or reject
+    in the UI. Always use this tool for any SQL that modifies data or schema.
+    """
+    st.session_state.pending_sql_approval = sql
+    preview = sql.strip()[:200] + ("..." if len(sql.strip()) > 200 else "")
+    return (
+        f"PENDING_APPROVAL: The following SQL requires your approval before it runs:\n"
+        f"```sql\n{preview}\n```\n"
+        f"Please approve or reject it in the chat."
+    )
 
 
 @tool

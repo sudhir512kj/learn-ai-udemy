@@ -16,6 +16,7 @@ Usage:
 
 import json
 import traceback
+import psycopg2
 import streamlit as st
 from langchain_core.messages import HumanMessage, AIMessage
 from dotenv import load_dotenv
@@ -23,6 +24,7 @@ from dotenv import load_dotenv
 from apps.dbms_assistant.agent import invoke_agent
 from apps.dbms_assistant.evaluator import evaluate_student_sql, analyze_query_plan, track_learning_progress
 from apps.dbms_assistant.routing import is_sql_submission, is_hint_request
+from apps.dbms_assistant.config import PG_CONFIG
 
 load_dotenv()
 
@@ -122,6 +124,35 @@ if not st.session_state.messages:
         if col.button(prompt, use_container_width=True):
             st.session_state.pending_input = prompt
             st.rerun()
+
+# ── Human-in-the-loop: SQL approval banner ───────────────────────────────────
+if "pending_sql_approval" in st.session_state:
+    pending_sql = st.session_state.pending_sql_approval
+    st.warning("⚠️ **Agent wants to run a mutating SQL statement. Approve or reject it.**")
+    st.code(pending_sql, language="sql")
+    col_approve, col_reject = st.columns(2)
+    if col_approve.button("✅ Approve & Run", type="primary", use_container_width=True):
+        conn = None
+        try:
+            conn = psycopg2.connect(**PG_CONFIG)
+            conn.autocommit = True
+            cur = conn.cursor()
+            cur.execute(pending_sql)
+            affected = cur.rowcount
+            result_msg = f"✅ Executed successfully. Rows affected: {affected}"
+        except Exception as e:
+            result_msg = f"❌ Execution failed: {e}"
+        finally:
+            if conn:
+                conn.close()
+        del st.session_state.pending_sql_approval
+        st.session_state.messages.append(AIMessage(content=result_msg))
+        st.rerun()
+    if col_reject.button("❌ Reject", use_container_width=True):
+        del st.session_state.pending_sql_approval
+        reject_msg = "🚫 SQL execution rejected by user."
+        st.session_state.messages.append(AIMessage(content=reject_msg))
+        st.rerun()
 
 user_input = st.chat_input("Ask anything about DBMS...")
 if "pending_input" in st.session_state:

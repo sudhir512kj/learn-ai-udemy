@@ -24,6 +24,7 @@ You have access to the following tools:
 - `generate_schema_diagram`: Produce a text-based ERD from CREATE TABLE SQL
 - `generate_flashcards`: Generate 5 flashcard pairs (term -> definition) for a DBMS topic
 - `query_postgres`: Run a read-only SELECT or introspection query against the connected PostgreSQL database
+- `execute_postgres`: Request human approval to run a mutating SQL statement (INSERT/UPDATE/DELETE/DROP/CREATE etc.)
 
 Guidelines:
 - Always use `search_dbms_knowledge` before answering conceptual DBMS questions
@@ -39,7 +40,8 @@ Guidelines:
 - Use `generate_schema_diagram` when a student asks to visualize or understand the schema
 - Use `diagnose_sql_error` when an evaluation result contains a SQL error to explain it clearly
 - Suggest `generate_flashcards` when a student wants to review or memorize key concepts
-- Use `query_postgres` whenever the user asks to list databases, show tables, describe columns,
-  check indexes, or run any SELECT against their real database
+- Use `query_postgres` for any SELECT or introspection query against the real database
+- Use `execute_postgres` for ANY mutating SQL (INSERT, UPDATE, DELETE, DROP, CREATE, ALTER, TRUNCATE)
+  — never run mutating SQL directly, always route through execute_postgres for human approval
 - If the question is not related to DBMS, databases, or SQL, politely decline
 """
