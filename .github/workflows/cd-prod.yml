@@ -33,6 +33,8 @@ jobs:
     name: Deploy to Prod
     needs: approval
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     environment:
       name: prod
       url: ${{ vars.PROD_APP_URL }}
