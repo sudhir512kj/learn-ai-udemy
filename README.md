@@ -19,6 +19,16 @@ An AI-powered learning platform for Database Management Systems. Built with Lang
 - [Session State Reference](#session-state-reference)
 - [Extending the Agent](#extending-the-agent)
 
+## Detailed Documentation
+
+| Document | Contents |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | System overview, execution flow, state management, ToolMessage mismatch, ReAct loop, RAG pipeline, PostgreSQL engine, caching, workbook security |
+| [docs/api_reference.md](docs/api_reference.md) | Every function, parameter, return value, and behavior across all 6 modules |
+| [docs/testing.md](docs/testing.md) | Test strategy, conftest design, all 9 test classes, mocking patterns, adding new tests |
+| [docs/deployment.md](docs/deployment.md) | Dockerfile, Render, AWS Lightsail, AWS ECS, GCP Cloud Run, environment variables, CI/CD pipeline, secrets setup |
+| [docs/dbms_agent.md](docs/dbms_agent.md) | Component responsibilities, tool reference, SQL evaluation engine, session state, design decisions |
+
 ---
 
 ## Architecture

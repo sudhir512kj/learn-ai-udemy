@@ -1,5 +1,8 @@
 # DBMS AI Learning Assistant — Technical Documentation
 
+> This document covers component responsibilities, tool reference, SQL evaluation engine, session state, and design decisions.
+> For deeper coverage see: [Architecture](architecture.md) · [API Reference](api_reference.md) · [Testing Guide](testing.md) · [Deployment Guide](deployment.md)
+
 ## Overview
 
 The DBMS AI Learning Assistant is a Streamlit-based AI agent that helps technical students learn Database Management Systems. It combines Retrieval-Augmented Generation (RAG) over a DBMS course PDF with a live PostgreSQL evaluation engine to provide an interactive, hands-on learning experience.
