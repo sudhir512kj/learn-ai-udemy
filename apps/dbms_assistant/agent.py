@@ -59,7 +59,7 @@ def invoke_agent(user_message: str, thread_id: str) -> tuple[str, str | None]:
 
 
 def notify_agent_approval(result_message: str, thread_id: str) -> None:
-    """Inject the approval/rejection outcome into the agent's memory thread."""
+    """Inject the approval/rejection outcome into the agent's memory without triggering a new LLM call."""
     agent = build_agent()
     config = {"configurable": {"thread_id": thread_id}}
-    agent.invoke({"messages": [HumanMessage(content=result_message)]}, config=config)
+    agent.update_state(config, {"messages": [HumanMessage(content=result_message)]})
