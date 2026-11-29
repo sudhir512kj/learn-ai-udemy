@@ -7,12 +7,12 @@ import re
 import json
 import psycopg2
 import streamlit as st
-from langchain_openai import ChatOpenAI
 from langchain_core.tools import tool
 from langchain_core.messages import HumanMessage
 
 from apps.dbms_assistant.config import VECTOR_STORE_DIR, PG_CONFIG
 from apps.shared.rag_tools import make_search_tool
+import apps.shared.llm as _llm
 
 # SQL keywords that mutate state — require human approval via execute_postgres
 _MUTATING = re.compile(
@@ -34,7 +34,7 @@ def explain_sql(sql_query: str) -> str:
     Explain a SQL query step-by-step. Breaks down each clause and describes what it does.
     Input should be a valid or example SQL query string.
     """
-    llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.0)
+    llm = _llm.get_llm(temperature=0.0)
     prompt = (
         f"You are a SQL expert and teacher.\n"
         f"Break down the following SQL query clause by clause and explain what each part does in simple terms.\n"
@@ -50,7 +50,7 @@ def compare_sql_approaches(sql_query: str) -> str:
     Compares approaches like subquery vs JOIN vs CTE on readability and performance.
     Use this after a student solves a workbook step correctly to broaden their SQL fluency.
     """
-    llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.3)
+    llm = _llm.get_llm(temperature=0.3)
     prompt = (
         f"A student wrote this correct SQL query:\n\n{sql_query}\n\n"
         "Generate 1-2 alternative ways to achieve the same result (e.g., subquery vs JOIN vs CTE).\n"
@@ -70,7 +70,7 @@ def diagnose_sql_error(sql_query: str, error_message: str) -> str:
     Describes what went wrong, why it happened, and gives a directional fix without revealing the solution.
     Input: the student's SQL query and the raw error message from PostgreSQL.
     """
-    llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.0)
+    llm = _llm.get_llm(temperature=0.0)
     prompt = (
         f"A student wrote this SQL query:\n\n{sql_query}\n\n"
         f"PostgreSQL returned this error:\n{error_message}\n\n"
@@ -90,7 +90,7 @@ def generate_schema_diagram(schema_sql: str) -> str:
     primary keys, foreign keys, and relationships between tables.
     Use this when a student asks to visualize or understand the workbook schema.
     """
-    llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.0)
+    llm = _llm.get_llm(temperature=0.0)
     prompt = (
         f"Given this SQL schema:\n\n{schema_sql}\n\n"
         "Produce a clear text-based ERD showing:\n"
@@ -180,7 +180,7 @@ def create_workbook(topic: str) -> str:
     Returns the shared schema and a list of steps with problems only — expected solutions and hints are hidden.
     Input should be a topic like 'SQL joins', 'aggregations', 'subqueries', 'window functions', etc.
     """
-    llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.3)
+    llm = _llm.get_llm(temperature=0.3)
     prompt = f"""Create a multi-step SQL workbook for a student learning: "{topic}".
 
 Respond ONLY with a valid JSON object with this exact structure:

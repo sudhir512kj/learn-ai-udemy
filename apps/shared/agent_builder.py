@@ -4,14 +4,15 @@ Each subject passes its own system_prompt and tools list.
 """
 
 import streamlit as st
-from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
 from langgraph.prebuilt import create_react_agent
 from langgraph.checkpoint.memory import MemorySaver
 
+import apps.shared.llm as _llm
+
 
 @st.cache_resource
-def build_agent(system_prompt: str, tools: tuple, model: str = "gpt-4o-mini"):
+def build_agent(system_prompt: str, tools: tuple, model: str = ""):
     """
     Build and cache a LangGraph ReAct agent.
 
@@ -23,7 +24,7 @@ def build_agent(system_prompt: str, tools: tuple, model: str = "gpt-4o-mini"):
     Returns:
         A compiled LangGraph agent with MemorySaver checkpointing.
     """
-    llm = ChatOpenAI(model=model, temperature=0.2)
+    llm = _llm.get_llm(temperature=0.2)
     memory = MemorySaver()
     return create_react_agent(model=llm, tools=list(tools), checkpointer=memory, prompt=system_prompt)
 

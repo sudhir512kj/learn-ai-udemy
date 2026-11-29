@@ -9,10 +9,10 @@ import re
 import streamlit as st
 from langchain_core.tools import tool
 from langchain_core.messages import HumanMessage
-from langchain_openai import ChatOpenAI
 
 from apps.networking_assistant.config import VECTOR_STORE_DIR
 from apps.shared.rag_tools import make_search_tool
+import apps.shared.llm as _llm
 
 search_networking_knowledge = make_search_tool(
     name="search_networking_knowledge",
@@ -94,7 +94,7 @@ def create_networking_workbook(topic: str) -> str:
     Input should be a topic like 'subnetting', 'OSI model', 'TCP handshake',
     'routing protocols', 'DNS resolution', etc.
     """
-    llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.3)
+    llm = _llm.get_llm(temperature=0.3)
     prompt = f"""Create a multi-step networking workbook for a student learning: "{topic}".
 
 Respond ONLY with a valid JSON object with this exact structure:

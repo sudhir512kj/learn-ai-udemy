@@ -109,7 +109,7 @@ class TestExplainSql:
     def test_returns_llm_explanation(self):
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content="SELECT fetches rows. WHERE filters them.")
-        with patch("apps.dbms_assistant.tools.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             result = explain_sql.invoke({"sql_query": "SELECT * FROM users WHERE age > 18"})
         assert "SELECT" in result
         mock_llm.invoke.assert_called_once()
@@ -117,7 +117,7 @@ class TestExplainSql:
     def test_passes_sql_in_prompt(self):
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content="explanation")
-        with patch("apps.dbms_assistant.tools.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             explain_sql.invoke({"sql_query": "SELECT id FROM orders"})
         prompt_content = mock_llm.invoke.call_args[0][0][0].content
         assert "SELECT id FROM orders" in prompt_content
@@ -130,14 +130,14 @@ class TestGenerateQuiz:
     def test_returns_quiz_content(self):
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content="Q1. What is normalization?\nA) ...\nAnswer: A")
-        with patch("apps.shared.study_tools.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             result = generate_quiz.invoke({"topic": "normalization"})
         assert "Q1" in result
 
     def test_topic_included_in_prompt(self):
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content="quiz content")
-        with patch("apps.shared.study_tools.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             generate_quiz.invoke({"topic": "indexing"})
         prompt_content = mock_llm.invoke.call_args[0][0][0].content
         assert "indexing" in prompt_content
@@ -150,7 +150,7 @@ class TestCreateWorkbook:
     def test_returns_schema_and_steps_without_expected_sql(self, sample_workbook):
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content=json.dumps(sample_workbook))
-        with patch("apps.dbms_assistant.tools.ChatOpenAI", return_value=mock_llm):  # noqa: E501
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):  # noqa: E501
             result = create_workbook.invoke({"topic": "aggregations"})
         parsed = json.loads(result)
         assert "schema_sql" in parsed
@@ -162,7 +162,7 @@ class TestCreateWorkbook:
     def test_stores_full_workbook_in_session_state(self, sample_workbook):
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content=json.dumps(sample_workbook))
-        with patch("apps.dbms_assistant.tools.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             create_workbook.invoke({"topic": "aggregations"})
         assert st.session_state["active_workbook"]["steps"][0]["expected_sql"] == (
             sample_workbook["steps"][0]["expected_sql"]
@@ -172,14 +172,14 @@ class TestCreateWorkbook:
         mock_llm = MagicMock()
         fenced = f"```json\n{json.dumps(sample_workbook)}\n```"
         mock_llm.invoke.return_value = MagicMock(content=fenced)
-        with patch("apps.dbms_assistant.tools.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             result = create_workbook.invoke({"topic": "joins"})
         assert "schema_sql" in json.loads(result)
 
     def test_returns_error_on_invalid_json(self):
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content="not valid json at all")
-        with patch("apps.dbms_assistant.tools.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             result = create_workbook.invoke({"topic": "subqueries"})
         assert "Failed to generate workbook" in result
 
@@ -188,7 +188,7 @@ class TestCreateWorkbook:
         st.session_state["hint_level"] = 3
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content=json.dumps(sample_workbook))
-        with patch("apps.dbms_assistant.tools.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             create_workbook.invoke({"topic": "aggregations"})
         assert st.session_state["current_step"] == 0
         assert st.session_state["hint_level"] == 0
@@ -429,14 +429,14 @@ class TestGenerateFlashcards:
     def test_returns_flashcard_content(self):
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content="Card 1\nTerm: ACID\nDefinition: ...")
-        with patch("apps.shared.study_tools.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             result = generate_flashcards.invoke({"topic": "transactions"})
         assert "Card 1" in result
 
     def test_topic_included_in_prompt(self):
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content="flashcard content")
-        with patch("apps.shared.study_tools.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             generate_flashcards.invoke({"topic": "indexing"})
         prompt_content = mock_llm.invoke.call_args[0][0][0].content
         assert "indexing" in prompt_content
@@ -449,14 +449,14 @@ class TestCompareSqlApproaches:
     def test_returns_alternatives(self):
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content="Alternative 1: use CTE")
-        with patch("apps.dbms_assistant.tools.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             result = compare_sql_approaches.invoke({"sql_query": "SELECT * FROM orders"})
         assert "Alternative" in result
 
     def test_sql_in_prompt(self):
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content="alternatives")
-        with patch("apps.dbms_assistant.tools.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             compare_sql_approaches.invoke({"sql_query": "SELECT id FROM orders"})
         assert "SELECT id FROM orders" in mock_llm.invoke.call_args[0][0][0].content
 
@@ -468,7 +468,7 @@ class TestDiagnoseSqlError:
     def test_returns_diagnosis(self):
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content="The error means column does not exist.")
-        with patch("apps.dbms_assistant.tools.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             result = diagnose_sql_error.invoke({
                 "sql_query": "SELECT x FROM t",
                 "error_message": 'column "x" does not exist',
@@ -478,7 +478,7 @@ class TestDiagnoseSqlError:
     def test_error_and_sql_in_prompt(self):
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content="diagnosis")
-        with patch("apps.dbms_assistant.tools.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             diagnose_sql_error.invoke({
                 "sql_query": "SELECT bad FROM t",
                 "error_message": "syntax error",
@@ -495,7 +495,7 @@ class TestGenerateSchemaDiagram:
     def test_returns_diagram(self):
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content="+----+\n| id |\n+----+")
-        with patch("apps.dbms_assistant.tools.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             result = generate_schema_diagram.invoke(
                 {"schema_sql": "CREATE TABLE orders (id INT PRIMARY KEY)"}
             )

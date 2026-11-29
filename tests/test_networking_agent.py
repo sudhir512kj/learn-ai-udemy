@@ -100,7 +100,7 @@ class TestCreateNetworkingWorkbook:
     def test_returns_visible_steps_without_expected_answer(self, sample_net_workbook):
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content=json.dumps(sample_net_workbook))
-        with patch("apps.networking_assistant.tools.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             result = create_networking_workbook.invoke({"topic": "subnetting"})
         parsed = json.loads(result)
         assert "steps" in parsed
@@ -112,7 +112,7 @@ class TestCreateNetworkingWorkbook:
     def test_stores_full_workbook_in_session_state(self, sample_net_workbook):
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content=json.dumps(sample_net_workbook))
-        with patch("apps.networking_assistant.tools.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             create_networking_workbook.invoke({"topic": "subnetting"})
         stored = st.session_state["net_active_workbook"]
         assert stored["steps"][0]["expected_answer"] == sample_net_workbook["steps"][0]["expected_answer"]
@@ -123,7 +123,7 @@ class TestCreateNetworkingWorkbook:
         st.session_state["net_hint_level"] = 3
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content=json.dumps(sample_net_workbook))
-        with patch("apps.networking_assistant.tools.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             create_networking_workbook.invoke({"topic": "subnetting"})
         assert st.session_state["net_current_step"] == 0
         assert st.session_state["net_hint_level"] == 0
@@ -134,14 +134,14 @@ class TestCreateNetworkingWorkbook:
         mock_llm = MagicMock()
         fenced = f"```json\n{json.dumps(sample_net_workbook)}\n```"
         mock_llm.invoke.return_value = MagicMock(content=fenced)
-        with patch("apps.networking_assistant.tools.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             result = create_networking_workbook.invoke({"topic": "subnetting"})
         assert "steps" in json.loads(result)
 
     def test_returns_error_on_invalid_json(self):
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content="not valid json")
-        with patch("apps.networking_assistant.tools.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             result = create_networking_workbook.invoke({"topic": "routing"})
         assert "Failed to generate workbook" in result
 
@@ -173,7 +173,7 @@ class TestEvaluateNetworkingAnswer:
         })
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content=llm_response)
-        with patch("apps.networking_assistant.evaluator.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             result = evaluate_networking_answer("A subnet mask divides IP into network and host parts.")
         assert result["status"] == "correct"
         assert result["score"] == 90
@@ -190,7 +190,7 @@ class TestEvaluateNetworkingAnswer:
         })
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content=llm_response)
-        with patch("apps.networking_assistant.evaluator.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             result = evaluate_networking_answer("It is a number used in networking.")
         assert result["status"] == "incorrect"
         assert result["score"] == 40
@@ -201,7 +201,7 @@ class TestEvaluateNetworkingAnswer:
         st.session_state["net_current_step"] = 0
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content="not json at all")
-        with patch("apps.networking_assistant.evaluator.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             result = evaluate_networking_answer("some answer")
         assert result["status"] == "error"
         assert "parse" in result["error"]
@@ -213,7 +213,7 @@ class TestEvaluateNetworkingAnswer:
         fenced = f"```json\n{json.dumps(payload)}\n```"
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content=fenced)
-        with patch("apps.networking_assistant.evaluator.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             result = evaluate_networking_answer("good answer")
         assert result["status"] == "correct"
 
@@ -228,7 +228,7 @@ class TestEvaluateNetworkingAnswer:
         })
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content=llm_response)
-        with patch("apps.networking_assistant.evaluator.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             result = evaluate_networking_answer("partial answer")
         assert len(result["key_points_hit"]) == 1
         assert len(result["key_points_missed"]) == 1
@@ -256,7 +256,7 @@ class TestNetTrackLearningProgress:
         ]
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content="You did well on analysis but struggled with calculation.")
-        with patch("apps.networking_assistant.evaluator.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             result = track_learning_progress()
         assert result["status"] == "ok"
         assert result["passed"] == 1
@@ -271,7 +271,7 @@ class TestNetTrackLearningProgress:
         ]
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content="Excellent work.")
-        with patch("apps.networking_assistant.evaluator.ChatOpenAI", return_value=mock_llm):
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             result = track_learning_progress()
         assert result["avg_score"] == 90
 

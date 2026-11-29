@@ -9,4 +9,5 @@ langchain-core
 langchain-text-splitters
 langchain-openai
 langchain-chroma
+langchain-aws
 psycopg2-binary

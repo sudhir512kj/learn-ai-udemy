@@ -5,8 +5,9 @@ Uses LLM-as-judge to score free-text answers against key_points and expected_ans
 
 import json
 import streamlit as st
-from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage
+
+import apps.shared.llm as _llm
 
 
 def evaluate_networking_answer(student_answer: str) -> dict:
@@ -28,7 +29,7 @@ def evaluate_networking_answer(student_answer: str) -> dict:
     key_points = step["key_points"]
     problem = step["problem"]
 
-    llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.0)
+    llm = _llm.get_llm(temperature=0.0)
     prompt = f"""You are evaluating a networking student's answer.
 
 Problem: {problem}
@@ -111,7 +112,7 @@ def track_learning_progress() -> dict:
     total = len(step_results)
     avg_score = sum(r.get("score", 0) for r in step_results) // total if total else 0
 
-    llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.3)
+    llm = _llm.get_llm(temperature=0.3)
     prompt = f"""A student just completed a networking workbook on "{topic}".
 
 Performance per step:
