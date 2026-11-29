@@ -5,13 +5,17 @@ Usage (standalone):  streamlit run apps/pages/2_Networking_Assistant.py
 Usage (multi-page):  streamlit run apps/home.py  (appears in sidebar automatically)
 """
 
-import uuid
-import traceback
-import streamlit as st
-from langchain_core.messages import HumanMessage, AIMessage
-from dotenv import load_dotenv
+import sys
+import os
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))  # noqa: E402
 
-from apps.networking_assistant.agent import invoke_agent
+import uuid  # noqa: E402
+import traceback  # noqa: E402
+import streamlit as st  # noqa: E402
+from langchain_core.messages import HumanMessage, AIMessage  # noqa: E402
+from dotenv import load_dotenv  # noqa: E402
+
+from apps.networking_assistant.agent import invoke_agent  # noqa: E402
 
 load_dotenv()
 
