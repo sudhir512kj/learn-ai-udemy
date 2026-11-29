@@ -3,7 +3,11 @@ Networking agent — thin wrapper over apps.shared.agent_builder.
 """
 
 from apps.networking_assistant.config import SYSTEM_PROMPT
-from apps.networking_assistant.tools import search_networking_knowledge
+from apps.networking_assistant.tools import (
+    search_networking_knowledge,
+    simulate_subnet_calculation,
+    create_networking_workbook,
+)
 from apps.shared.study_tools import generate_quiz, generate_flashcards
 from apps.shared.agent_builder import (
     invoke_agent as _invoke_agent,
@@ -11,6 +15,8 @@ from apps.shared.agent_builder import (
 
 _TOOLS = (
     search_networking_knowledge,
+    simulate_subnet_calculation,
+    create_networking_workbook,
     generate_quiz,
     generate_flashcards,
 )

@@ -9,6 +9,7 @@ import sys
 import os
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))  # noqa: E402
 
+import json  # noqa: E402
 import uuid  # noqa: E402
 import traceback  # noqa: E402
 import streamlit as st  # noqa: E402
@@ -16,13 +17,19 @@ from langchain_core.messages import HumanMessage, AIMessage  # noqa: E402
 from dotenv import load_dotenv  # noqa: E402
 
 from apps.networking_assistant.agent import invoke_agent  # noqa: E402
+from apps.networking_assistant.evaluator import evaluate_networking_answer, track_learning_progress  # noqa: E402
+from apps.networking_assistant.routing import is_workbook_answer, is_hint_request  # noqa: E402
 
 load_dotenv()
 
 st.set_page_config(page_title="Networking Assistant", page_icon="🌐", layout="wide")
 
 # All keys prefixed with net_ to avoid collision with DBMS session state
-_SESSION_KEYS = ["net_messages", "net_thread_id"]
+_SESSION_KEYS = [
+    "net_messages", "net_thread_id",
+    "net_active_workbook", "net_current_step",
+    "net_hint_level", "net_attempts", "net_step_results",
+]
 
 
 def _default_session(name: str) -> dict:
@@ -73,7 +80,8 @@ if "net_thread_id" not in st.session_state:
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 with st.sidebar:
-    st.title("🌐 Networking Assistant")
+    st.title("📋 Workbook Panel")
+
     st.subheader("💬 Sessions")
     session_names = list(st.session_state.net_sessions.keys())
     selected = st.selectbox(
@@ -86,6 +94,72 @@ with st.sidebar:
         _switch_session(selected)
         st.rerun()
     st.button("➕ New Session", on_click=_new_session, use_container_width=True)
+    st.divider()
+
+    workbook = st.session_state.get("net_active_workbook")
+    if workbook:
+        steps = workbook["steps"]
+        current_step = st.session_state.get("net_current_step", 0)
+        total = len(steps)
+        completed = len(st.session_state.get("net_step_results", []))
+
+        st.markdown(f"**Topic:** {workbook.get('topic', '')}")
+        st.progress(completed / total, text=f"Step {min(current_step + 1, total)} of {total}")
+        st.divider()
+
+        for i, _step in enumerate(steps):
+            results = st.session_state.get("net_step_results", [])
+            if i < len(results):
+                icon = "✅" if results[i]["correct"] else "❌"
+                score = results[i].get("score", "?")
+                attempts = results[i]["attempts"]
+                hints_used = results[i]["hints_used"]
+                st.markdown(f"{icon} **Step {i+1}** — score: {score}/100, {attempts} attempt(s), {hints_used} hint(s)")
+            elif i == current_step:
+                st.markdown(f"🔵 **Step {i+1}** ← current")
+            else:
+                st.markdown(f"⬜ Step {i+1}")
+
+        st.divider()
+
+        if current_step < total:
+            step = steps[current_step]
+            st.markdown("**Current Problem:**")
+            st.info(step["problem"])
+            st.markdown(f"**Type:** `{step.get('type', 'analysis')}`")
+
+            hint_level = st.session_state.get("net_hint_level", 0)
+            hints = step.get("hints", [])
+            if hint_level < len(hints):
+                if st.button(f"💡 Get Hint ({hint_level + 1}/{len(hints)})"):
+                    st.session_state.net_hint_level += 1
+                    st.rerun()
+            if hint_level > 0:
+                for i in range(hint_level):
+                    st.warning(f"Hint {i+1}: {hints[i]}")
+
+        if current_step >= total:
+            st.success("🎉 Workbook Complete!")
+            results = st.session_state.get("net_step_results", [])
+            total_attempts = sum(r["attempts"] for r in results)
+            total_hints = sum(r["hints_used"] for r in results)
+            passed = sum(1 for r in results if r["correct"])
+            avg_score = sum(r.get("score", 0) for r in results) // total if total else 0
+            st.markdown(f"**Summary:** {passed}/{total} steps passed")
+            st.markdown(f"**Avg score:** {avg_score}/100")
+            st.markdown(f"**Total attempts:** {total_attempts}")
+            st.markdown(f"**Total hints used:** {total_hints}")
+            progress = track_learning_progress()
+            if progress.get("status") == "ok":
+                st.info(f"🧠 **Learning Insights:** {progress['summary']}")
+            if st.button("🔄 Start New Workbook"):
+                for key in ["net_active_workbook", "net_current_step", "net_hint_level",
+                            "net_attempts", "net_step_results"]:
+                    st.session_state.pop(key, None)
+                st.rerun()
+    else:
+        st.caption("No active workbook. Ask the agent to create one!")
+        st.markdown("**Example:** *'Create a workbook on subnetting'*")
 
 # ── Main Chat ─────────────────────────────────────────────────────────────────
 st.title("🌐 Networking Learning Assistant")
@@ -102,8 +176,8 @@ if not st.session_state.net_messages:
     cols = st.columns(3)
     starters = [
         "Explain the OSI model layers",
-        "What is the difference between TCP and UDP?",
-        "Generate a quiz on subnetting",
+        "Calculate subnets for 192.168.1.0/24 split into /26",
+        "Create a workbook on subnetting",
     ]
     for col, prompt in zip(cols, starters):
         if col.button(prompt, use_container_width=True):
@@ -121,7 +195,72 @@ if user_input:
 
     with st.spinner("Thinking..."):
         try:
-            response = invoke_agent(user_input, st.session_state.net_thread_id)
+            if is_hint_request(user_input):
+                workbook = st.session_state.get("net_active_workbook")
+                step_index = st.session_state.get("net_current_step", 0)
+                hint_level = st.session_state.get("net_hint_level", 0)
+                hints = workbook["steps"][step_index].get("hints", [])
+                if hint_level < len(hints):
+                    st.session_state.net_hint_level += 1
+                    response = f"💡 **Hint {hint_level + 1}:** {hints[hint_level]}"
+                else:
+                    response = "You've used all available hints. Give it one more try — you're close!"
+
+            elif is_workbook_answer(user_input):
+                step_index = st.session_state.get("net_current_step", 0)
+                st.session_state.net_attempts = st.session_state.get("net_attempts", 0) + 1
+                eval_result = evaluate_networking_answer(user_input)
+                eval_json = json.dumps(eval_result)
+
+                workbook = st.session_state.get("net_active_workbook", {})
+                total_steps = len(workbook.get("steps", []))
+
+                agent_message = (
+                    f"The student submitted this answer for Step {step_index + 1}:\n\n"
+                    f"{user_input}\n\n"
+                    f"Evaluation result:\n```json\n{eval_json}\n```\n\n"
+                    f"Give the student clear feedback based on the evaluation. "
+                    f"If correct (status=correct), congratulate them and reveal the expected_answer. "
+                    f"If incorrect, encourage them — point to what they got right and what was missing "
+                    f"without giving away the full answer."
+                )
+                response = invoke_agent(agent_message, st.session_state.net_thread_id)
+
+                if eval_result.get("status") == "correct":
+                    results = st.session_state.get("net_step_results", [])
+                    results.append({
+                        "correct": True,
+                        "score": eval_result.get("score", 100),
+                        "attempts": st.session_state.get("net_attempts", 1),
+                        "hints_used": st.session_state.get("net_hint_level", 0),
+                    })
+                    st.session_state.net_step_results = results
+                    st.session_state.net_current_step = step_index + 1
+                    st.session_state.net_hint_level = 0
+                    st.session_state.net_attempts = 0
+
+                    if st.session_state.net_current_step < total_steps:
+                        next_step = workbook["steps"][st.session_state.net_current_step]
+                        response += (
+                            f"\n\n---\n**Step {st.session_state.net_current_step + 1} "
+                            f"({next_step['type']}):** {next_step['problem']}"
+                        )
+                else:
+                    # Record incorrect attempt (don't advance step)
+                    results = st.session_state.get("net_step_results", [])
+                    # Only append if this step not yet recorded
+                    if len(results) == step_index:
+                        results.append({
+                            "correct": False,
+                            "score": eval_result.get("score", 0),
+                            "attempts": st.session_state.get("net_attempts", 1),
+                            "hints_used": st.session_state.get("net_hint_level", 0),
+                        })
+                        st.session_state.net_step_results = results
+
+            else:
+                response = invoke_agent(user_input, st.session_state.net_thread_id)
+
         except StopIteration:
             response = "⚠️ I wasn't able to generate a response. Please try rephrasing your question."
         except Exception as e:
