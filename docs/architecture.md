@@ -2,57 +2,50 @@
 
 ## System Overview
 
-The DBMS Learning Assistant is a single-process Streamlit application. All components — the LangGraph agent, Chroma vector store, and PostgreSQL evaluation engine — run in the same Python process. There is no microservices boundary, no message queue, and no async layer. This is intentional: Streamlit's execution model reruns the entire script on every user interaction, so simplicity and fast startup matter more than horizontal scalability.
+The platform is a multi-agent Streamlit application. Each subject (DBMS, Networking) has its own agent, tools, evaluator, and routing module. All agents share infrastructure in `apps/shared/`: the LLM factory, RAG tool factory, study tools, agent builder, and Modal sandbox wrapper. There is no microservices boundary — all components run in the same Python process. This is intentional: Streamlit's execution model reruns the entire script on every user interaction, so simplicity and fast startup matter more than horizontal scalability.
+
+### LLM Provider
+
+All LLM calls go through `apps/shared/llm.py`. The provider is controlled by the `LLM_PROVIDER` env var:
+- `bedrock` (default) — AWS Bedrock Claude 3.5 Haiku via `ChatBedrockConverse`. Credentials from `~/.aws/credentials` or instance role.
+- `openai` — GPT-4o-mini via `ChatOpenAI`. Requires `OPENAI_API_KEY`.
+
+RAG embeddings still use OpenAI `text-embedding-3-small` — the vector stores were built with OpenAI embeddings and cannot be swapped without rebuilding.
+
+### Modal Sandbox
+
+Pure-compute tools (LLM calls with no session state access) are decorated with `@sandboxed` from `apps/shared/sandbox.py`. When `USE_MODAL=false` (default), the decorator is a passthrough — zero overhead. When `USE_MODAL=true`, each tool call runs in an isolated ephemeral Modal container that is destroyed after the call returns. See [Modal Sandbox](#modal-sandbox-1) section below.
 
 ```
 Browser
   │  HTTP (Streamlit WebSocket)
   ▼
 ┌─────────────────────────────────────────────────────────────────┐
-│                        Streamlit Process                        │
+│                     Streamlit Process                           │
+│                                                                 │
+│  apps/home.py  ──► subject selector                            │
+│  apps/pages/1_DBMS_Assistant.py                                 │
+│  apps/pages/2_Networking_Assistant.py                           │
 │                                                                 │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │                        ui.py                             │  │
-│  │                                                          │  │
-│  │   Sidebar                    Chat Panel                  │  │
-│  │   ├── Progress bar           ├── Message history         │  │
-│  │   ├── Step status            ├── Chat input              │  │
-│  │   ├── Current problem        └── Starter prompts         │  │
-│  │   ├── Schema expander                                     │  │
-│  │   ├── Hint button                                         │  │
-│  │   └── Learning insights                                   │  │
-│  └──────────────────┬───────────────────────────────────────┘  │
-│                     │                                           │
-│          ┌──────────▼──────────┐                               │
-│          │   routing.py        │                               │
-│          │  is_sql_submission? │                               │
-│          │  is_hint_request?   │                               │
-│          └──┬──────┬──────┬───┘                               │
-│             │      │      │                                     │
-│    SQL      │  Hint│  General                                  │
-│    submit   │      │  query                                    │
-│             │      │      │                                     │
-│    ┌────────▼──┐   │  ┌───▼────────────────────────────────┐  │
-│    │evaluator  │   │  │           agent.py                  │  │
-│    │.py        │   │  │  LangGraph ReAct (gpt-4o-mini)      │  │
-│    │           │   │  │  MemorySaver (per thread_id)        │  │
-│    │evaluate_  │   │  │                                     │  │
-│    │student_   │   │  │  Tools:                             │  │
-│    │sql()      │   │  │  ├── search_dbms_knowledge ──► Chroma│  │
-│    │           │   │  │  ├── explain_sql           ──► LLM  │  │
-│    │analyze_   │   │  │  ├── generate_quiz         ──► LLM  │  │
-│    │query_     │   │  │  ├── create_workbook       ──► LLM  │  │
-│    │plan()     │   │  │  ├── compare_sql_approaches──► LLM  │  │
-│    │           │   │  │  ├── diagnose_sql_error    ──► LLM  │  │
-│    │track_     │   │  │  ├── generate_schema_diagram──► LLM │  │
-│    │learning_  │   │  │  └── generate_flashcards  ──► LLM  │  │
-│    │progress() │   │  └────────────────────────────────────┘  │
-│    └─────┬─────┘   │                                           │
-│          │         └── serve hint from st.session_state        │
-│          ▼                                                      │
-│    PostgreSQL (psycopg2)                                        │
-│    Chroma (local disk)                                          │
-│    OpenAI API (HTTP)                                            │
+│  │  routing.py (per agent)                                  │  │
+│  │  DBMS:       is_sql_submission? / is_hint_request?       │  │
+│  │  Networking: is_workbook_answer? / is_hint_request?      │  │
+│  └──┬──────┬──────┬───────────────────────────────────────┘  │
+│     │      │      │                                            │
+│  eval   hint   agent                                           │
+│     │      │      │                                            │
+│  ┌──▼──┐   │  ┌───▼──────────────────────────────────────┐   │
+│  │eval │   │  │  LangGraph ReAct Agent                   │   │
+│  │uato │   │  │  Bedrock Claude 3.5 Haiku                │   │
+│  │r.py │   │  │  MemorySaver (per thread_id)             │   │
+│  └──┬──┘   │  │                                          │   │
+│     │      │  │  Tools → apps/shared/sandbox.py          │   │
+│     │      │  │  [sandboxed] = Modal container (opt-in)  │   │
+│     ▼      │  └──────────────────────────────────────────┘   │
+│  PostgreSQL│                                                   │
+│  Chroma    └── serve hint from st.session_state               │
+│  Bedrock / OpenAI API                                          │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -155,7 +148,7 @@ The one exception is `create_workbook` — it writes to `st.session_state` insid
 The agent uses LangGraph's `create_react_agent` with the following configuration:
 
 ```python
-llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.2)
+llm = get_llm(temperature=0.2)   # Bedrock Claude 3.5 Haiku or OpenAI GPT-4o-mini
 memory = MemorySaver()
 agent = create_react_agent(model=llm, tools=tools, checkpointer=memory, prompt=SYSTEM_PROMPT)
 ```
@@ -432,3 +425,55 @@ Agent does NOT see: expected_sql (unless status == correct, then it's included f
 ```
 
 `expected_sql` is only included in the evaluation result when `status == "correct"` — at that point the student has already solved the problem, so revealing it is safe and useful for learning.
+
+---
+
+## Modal Sandbox
+
+`apps/shared/sandbox.py` provides a `@sandboxed` decorator for tool execution isolation.
+
+### Decision: which tools are sandboxed
+
+```
+Tool call decided by LLM
+        │
+        ▼
+Is the tool decorated with @sandboxed?
+        │
+   ┌────┴────┐
+  yes        no
+   │          │
+USE_MODAL?   run in-process (always)
+   │          (create_workbook, query_postgres,
+  true  false  execute_postgres, create_networking_workbook)
+   │      │
+Modal   passthrough
+container (fn returned unchanged,
+spins up  zero overhead)
+executes
+destroyed
+```
+
+### Why some tools cannot be sandboxed
+
+Tools that write to `st.session_state` or need `PG_CONFIG` must run in the same process as Streamlit. Modal containers are separate processes with no access to the parent's memory.
+
+| Tool | Reason excluded |
+|---|---|
+| `create_workbook` | Writes `active_workbook`, `current_step`, `hint_level`, `attempts`, `step_results` to session state |
+| `create_networking_workbook` | Writes `net_*` session state keys |
+| `query_postgres` | Needs `PG_CONFIG` from config; returns data to agent in-process |
+| `execute_postgres` | Returns sentinel string read by `invoke_agent()` on main thread |
+
+### Sandbox isolation benefits
+
+When `USE_MODAL=true`:
+- A compromised tool execution cannot read agent memory (separate process)
+- No persistent filesystem between runs — no data lingers after the call
+- Each sandbox has its own network namespace — outbound calls are controllable
+- `timeout=60` kills runaway LLM calls that hang
+- `retries=1` handles transient Modal cold-start failures transparently
+
+### Cold start behaviour
+
+Modal containers have a ~300ms warm start and up to 2-3s cold start. Given the ReAct loop already takes 2-6s per step (LLM reasoning), warm starts are imperceptible. Cold starts add one noticeable delay on the first tool call per session.

@@ -276,11 +276,16 @@ exec streamlit run apps/dbms_assistant/ui.py --server.port=8501 --server.headles
 
 | Variable | Required | Description | Example |
 |---|---|---|---|
-| `OPENAI_API_KEY` | Yes | OpenAI API key | `sk-...` |
+| `LLM_PROVIDER` | No | `bedrock` (default) or `openai` | `bedrock` |
+| `AWS_DEFAULT_REGION` | Bedrock only | AWS region for Bedrock | `us-east-1` |
+| `BEDROCK_MODEL` | No | Override Bedrock model ID | `anthropic.claude-3-5-haiku-20241022-v1:0` |
+| `OPENAI_API_KEY` | OpenAI only | OpenAI API key | `sk-...` |
+| `OPENAI_MODEL` | No | Override OpenAI model | `gpt-4o-mini` |
 | `DATABASE_URL` | Yes (cloud) | Full PostgreSQL connection URL | `postgresql://user:pass@host:5432/dbname` |
 | `VECTOR_STORE_DIR` | No | Path to Chroma store (default: `data/dbms`) | `data/dbms` |
+| `USE_MODAL` | No | `true` to run eligible tools in Modal sandboxes (default: `false`) | `false` |
 
-For local development, set these in `.env` at the project root. `load_dotenv()` in `ui.py` loads them automatically.
+AWS credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) are never set in `.env`. Use `~/.aws/credentials` locally or an instance/task role in cloud deployments.
 
 ---
 

@@ -1,6 +1,6 @@
-# Learn AI — DBMS Learning Assistant
+# Learn AI — Multi-Agent Learning Platform
 
-An AI-powered learning platform for Database Management Systems. Built with LangGraph, RAG over course PDFs, and a live PostgreSQL evaluation engine. Students can ask conceptual questions, get SQL explained, take quizzes, work through multi-step SQL workbooks, and receive personalized feedback — all from a Streamlit chat interface.
+An AI-powered learning platform for technical subjects. Built with LangGraph, RAG over course PDFs, AWS Bedrock (Claude 3.5 Haiku), and a live PostgreSQL evaluation engine. Students can ask conceptual questions, get SQL/networking concepts explained, take quizzes, work through multi-step workbooks, and receive personalized feedback — all from a Streamlit multi-page interface.
 
 ---
 
@@ -12,68 +12,83 @@ An AI-powered learning platform for Database Management Systems. Built with Lang
 - [Agent Tools](#agent-tools)
 - [Workbook System](#workbook-system)
 - [SQL Evaluation Engine](#sql-evaluation-engine)
+- [Modal Sandbox](#modal-sandbox)
 - [Setup](#setup)
 - [Running the Apps](#running-the-apps)
 - [Running Tests](#running-tests)
-- [Building the Vector Store](#building-the-vector-store)
+- [Building the Vector Stores](#building-the-vector-stores)
 - [Session State Reference](#session-state-reference)
-- [Extending the Agent](#extending-the-agent)
+- [Extending the Platform](#extending-the-platform)
 
 ## Detailed Documentation
 
 | Document | Contents |
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | System overview, execution flow, state management, ToolMessage mismatch, ReAct loop, RAG pipeline, PostgreSQL engine, caching, workbook security |
-| [docs/api_reference.md](docs/api_reference.md) | Every function, parameter, return value, and behavior across all 6 modules |
-| [docs/testing.md](docs/testing.md) | Test strategy, conftest design, all 9 test classes, mocking patterns, adding new tests |
+| [docs/api_reference.md](docs/api_reference.md) | Every function, parameter, return value, and behavior across all modules |
+| [docs/testing.md](docs/testing.md) | Test strategy, conftest design, all test classes, mocking patterns, adding new tests |
 | [docs/deployment.md](docs/deployment.md) | Dockerfile, Render, AWS Lightsail, AWS ECS, GCP Cloud Run, environment variables, CI/CD pipeline, secrets setup |
-| [docs/dbms_agent.md](docs/dbms_agent.md) | Component responsibilities, tool reference, SQL evaluation engine, session state, design decisions |
+| [docs/security.md](docs/security.md) | Threat model, IAM strategy, prompt injection analysis, auditing, Bedrock Guardrails, Modal sandbox isolation, performance impact, security checklist |
+| [docs/dbms_agent.md](docs/dbms_agent.md) | DBMS agent component responsibilities, tool reference, SQL evaluation engine, session state, design decisions |
 
 ---
 
 ## Architecture
 
 ```
-┌──────────────────────────────────────────────────────────────┐
-│                        Streamlit UI                          │
-│   ┌──────────────────┐         ┌────────────────────────┐   │
-│   │    Chat Panel    │         │    Workbook Sidebar    │   │
-│   │  Messages        │         │  - Step progress bar   │   │
-│   │  Input box       │         │  - Current problem     │   │
-│   │  Starter prompts │         │  - Schema viewer       │   │
-│   └────────┬─────────┘         │  - Hint button         │   │
-│            │                   │  - Learning insights   │   │
-└────────────┼───────────────────┴────────────────────────┘───┘
-             │
-             ▼
-┌────────────────────────────────┐
-│        UI Routing Layer        │
-│  is_sql_submission()?  ────────┼──► evaluate_student_sql()
-│                        ────────┼──► analyze_query_plan()    ──► PostgreSQL
-│  is_hint_request()?    ────────┼──► serve hint from session state
-│  pending_sql_approval? ────────┼──► Approve/Reject banner
-│  else                  ────────┼──► invoke_agent()
-│  on SQL error          ────────┼──► diagnose_sql_error (via agent)
-│  on workbook complete  ────────┼──► track_learning_progress()
-└────────────────────────────────┘
-             │
-             ▼
-┌──────────────────────────────────────────────────────────────┐
-│                   LangGraph ReAct Agent                      │
-│              (MemorySaver — per thread_id)                   │
-│                                                              │
-│  Tools:                                                      │
-│  ├── search_dbms_knowledge   ──► Chroma Vector Store (RAG)   │
-│  ├── explain_sql             ──► GPT-4o-mini                 │
-│  ├── generate_quiz           ──► GPT-4o-mini                 │
-│  ├── create_workbook         ──► GPT-4o-mini                 │
-│  ├── compare_sql_approaches  ──► GPT-4o-mini                 │
-│  ├── diagnose_sql_error      ──► GPT-4o-mini                 │
-│  ├── generate_schema_diagram ──► GPT-4o-mini                 │
-│  ├── generate_flashcards     ──► GPT-4o-mini                 │
-│  ├── query_postgres          ──► PostgreSQL (read-only)       │
-│  └── execute_postgres        ──► Human-in-the-loop approval   │
-└──────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────┐
+│                     Streamlit Multi-Page App                     │
+│                                                                  │
+│   apps/home.py              Landing page — subject selector      │
+│   apps/pages/1_DBMS_Assistant.py                                 │
+│   apps/pages/2_Networking_Assistant.py                           │
+└──────────────────────────────┬───────────────────────────────────┘
+                               │
+             ┌─────────────────┴──────────────────┐
+             ▼                                    ▼
+┌────────────────────────┐          ┌─────────────────────────────┐
+│    DBMS Agent          │          │    Networking Agent         │
+│  UI Routing Layer      │          │  UI Routing Layer           │
+│  is_sql_submission()?  │          │  is_workbook_answer()?      │
+│  is_hint_request()?    │          │  is_hint_request()?         │
+│  pending_sql_approval? │          │                             │
+└──────────┬─────────────┘          └──────────────┬──────────────┘
+           │                                       │
+           ▼                                       ▼
+┌──────────────────────────────────────────────────────────────────┐
+│                    apps/shared/                                  │
+│                                                                  │
+│  agent_builder.py   build_agent(system_prompt, tools)            │
+│  llm.py             get_llm(temperature) — Bedrock / OpenAI      │
+│  rag_tools.py       make_search_tool(name, description, dir)     │
+│  study_tools.py     generate_quiz, generate_flashcards           │
+│  sandbox.py         @sandboxed decorator — Modal isolation       │
+└──────────────────────────────────────────────────────────────────┘
+           │
+           ▼
+┌──────────────────────────────────────────────────────────────────┐
+│                  LangGraph ReAct Agent                           │
+│             (MemorySaver — per thread_id)                        │
+│                                                                  │
+│  DBMS Tools:                                                     │
+│  ├── search_dbms_knowledge    ──► Chroma Vector Store (RAG)      │
+│  ├── explain_sql              ──► Bedrock [sandboxed]            │
+│  ├── compare_sql_approaches   ──► Bedrock [sandboxed]            │
+│  ├── diagnose_sql_error       ──► Bedrock [sandboxed]            │
+│  ├── generate_schema_diagram  ──► Bedrock [sandboxed]            │
+│  ├── create_workbook          ──► Bedrock (in-process)           │
+│  ├── query_postgres           ──► PostgreSQL read-only           │
+│  └── execute_postgres         ──► Human-in-the-loop approval     │
+│                                                                  │
+│  Networking Tools:                                               │
+│  ├── search_networking_knowledge ──► Chroma Vector Store (RAG)   │
+│  ├── simulate_subnet_calculation ──► Pure Python [sandboxed]     │
+│  └── create_networking_workbook  ──► Bedrock (in-process)        │
+│                                                                  │
+│  Shared Tools (both agents):                                     │
+│  ├── generate_quiz            ──► Bedrock [sandboxed]            │
+│  └── generate_flashcards      ──► Bedrock [sandboxed]            │
+└──────────────────────────────────────────────────────────────────┘
 ```
 
 ---
@@ -83,35 +98,55 @@ An AI-powered learning platform for Database Management Systems. Built with Lang
 ```
 learn-ai-udemy/
 ├── apps/
+│   ├── shared/
+│   │   ├── agent_builder.py   # build_agent(system_prompt, tools) — LangGraph ReAct
+│   │   ├── llm.py             # get_llm(temperature) — Bedrock/OpenAI factory
+│   │   ├── rag_tools.py       # make_search_tool() — Chroma MMR retriever factory
+│   │   ├── study_tools.py     # generate_quiz, generate_flashcards
+│   │   └── sandbox.py         # @sandboxed decorator — Modal isolation (USE_MODAL=false default)
 │   ├── dbms_assistant/
-│   │   ├── config.py        # PG_CONFIG, VECTOR_STORE_DIR, SYSTEM_PROMPT
-│   │   ├── tools.py         # All @tool decorated agent functions (10 tools)
-│   │   ├── evaluator.py     # evaluate_student_sql, analyze_query_plan, track_learning_progress
-│   │   ├── routing.py       # is_sql_submission, is_hint_request
-│   │   ├── agent.py         # build_agent, invoke_agent (LangGraph ReAct)
-│   │   └── ui.py            # Streamlit UI — entry point
-│   └── intro_chatbot/
-│       └── app.py           # Simple RAG chatbot for Intro to AI course
+│   │   ├── config.py          # PG_CONFIG, VECTOR_STORE_DIR, SYSTEM_PROMPT
+│   │   ├── tools.py           # DBMS-specific @tool functions (8 tools)
+│   │   ├── evaluator.py       # evaluate_student_sql, analyze_query_plan, track_learning_progress
+│   │   ├── routing.py         # is_sql_submission, is_hint_request
+│   │   ├── agent.py           # build_agent wrapper, invoke_agent
+│   │   └── ui.py              # Streamlit UI — DBMS entry point
+│   ├── networking_assistant/
+│   │   ├── config.py          # VECTOR_STORE_DIR, SYSTEM_PROMPT
+│   │   ├── tools.py           # Networking-specific @tool functions (3 tools)
+│   │   ├── evaluator.py       # evaluate_networking_answer, track_learning_progress
+│   │   ├── routing.py         # is_workbook_answer, is_hint_request
+│   │   └── agent.py           # build_agent wrapper, invoke_agent
+│   ├── intro_chatbot/
+│   │   └── app.py             # Simple RAG chatbot for Intro to AI course
+│   ├── pages/
+│   │   ├── 1_DBMS_Assistant.py
+│   │   └── 2_Networking_Assistant.py
+│   └── home.py                # Landing page
 ├── pipeline/
-│   └── process_document.py  # PDF → Chroma vector store builder
+│   ├── process_document.py    # PDF → Chroma vector store builder
+│   └── build_vector_stores.sh # Shell script — builds all vector stores
 ├── data/
 │   ├── dbms/
 │   │   └── DATABASE_MANAGEMENT_SYSTEMS.pdf
+│   ├── networking/
 │   └── intro-to-ai/
 │       └── Intro_to_AI_transcript.pdf
 ├── docs/
-│   └── dbms_agent.md        # Detailed component documentation
+│   ├── architecture.md
+│   ├── api_reference.md
+│   ├── testing.md
+│   ├── deployment.md
+│   ├── security.md
+│   └── dbms_agent.md
 ├── notebooks/
-│   ├── finetune_custom_llm.ipynb
-│   ├── fnq_chatbot.ipynb
-│   ├── gpt_from_scratch.ipynb
-│   └── rag_finetuned_chatbot.ipynb
 ├── tests/
-│   ├── conftest.py          # Streamlit stub, session state reset fixture
-│   └── test_dbms_agent.py   # 47 unit tests, zero API cost
-├── .env                     # OPENAI_API_KEY (never committed)
+│   ├── conftest.py            # Streamlit stub, session state reset, modal/boto3 stubs
+│   ├── test_dbms_agent.py     # 61 tests — DBMS agent
+│   └── test_networking_agent.py # 43 tests — Networking agent
+├── .env                       # LLM_PROVIDER, AWS_DEFAULT_REGION, USE_MODAL (never committed)
 ├── .gitignore
-├── conftest.py              # Root conftest — adds project root to sys.path
+├── conftest.py                # Root conftest — adds project root to sys.path
 ├── pytest.ini
 └── requirements.txt
 ```
@@ -120,75 +155,98 @@ learn-ai-udemy/
 
 ## Features
 
-| Feature | Description |
-|---|---|
-| RAG Q&A | Answers DBMS questions from course PDF using MMR retrieval over Chroma |
-| SQL Explainer | Breaks down any SQL query clause by clause |
-| Quiz Generator | 3-question MCQ on any DBMS topic, progressively harder |
-| SQL Workbook | Multi-step SELECT + DML problems with hidden solutions |
-| Progressive Hints | 3-level hint system per step — vague → clause-level → near-solution |
-| SQL Evaluation | Runs student SQL against live Postgres in a rolled-back transaction |
-| Query Plan Analysis | `EXPLAIN ANALYZE` on correct submissions with plain-English interpretation |
-| SQL Error Diagnosis | Translates raw Postgres errors into beginner-friendly explanations |
-| Alternative Approaches | Shows subquery vs JOIN vs CTE alternatives after a correct answer |
-| Schema Diagram | Text-based ERD from CREATE TABLE SQL |
-| Flashcards | 5 term→definition cards for any DBMS topic |
-| Learning Progress | Personalized summary of mastered concepts and weak areas at workbook completion |
-| Conversation Memory | LangGraph MemorySaver maintains context per session thread |
-| Multi-Session | Multiple independent named sessions per browser tab, switchable from sidebar |
-| Live DB Queries | Agent can query real Postgres schema and data via `query_postgres` |
-| Human-in-the-Loop | Mutating SQL (INSERT/UPDATE/DELETE/CREATE etc.) requires user approval before execution |
+| Feature | Agent | Description |
+|---|---|---|
+| RAG Q&A | Both | Answers questions from course PDFs using MMR retrieval over Chroma |
+| SQL Explainer | DBMS | Breaks down any SQL query clause by clause |
+| Quiz Generator | Both | 3-question MCQ on any topic, progressively harder |
+| SQL Workbook | DBMS | Multi-step SELECT + DML problems with hidden solutions |
+| Networking Workbook | Networking | Multi-step analysis/calculation/design problems with LLM-as-judge evaluation |
+| Progressive Hints | Both | 3-level hint system per step — vague → specific → near-solution |
+| SQL Evaluation | DBMS | Runs student SQL against live Postgres in a rolled-back transaction |
+| Networking Evaluation | Networking | LLM-as-judge scores free-text answers against key points (≥80 = correct) |
+| Query Plan Analysis | DBMS | `EXPLAIN ANALYZE` on correct submissions with plain-English interpretation |
+| SQL Error Diagnosis | DBMS | Translates raw Postgres errors into beginner-friendly explanations |
+| Subnet Calculator | Networking | Pure Python CIDR calculation — network, broadcast, hosts, subnet splitting |
+| Alternative Approaches | DBMS | Shows subquery vs JOIN vs CTE alternatives after a correct answer |
+| Schema Diagram | DBMS | Text-based ERD from CREATE TABLE SQL |
+| Flashcards | Both | 5 term→definition cards for any topic |
+| Learning Progress | Both | Personalized summary of mastered concepts and weak areas at workbook completion |
+| Conversation Memory | Both | LangGraph MemorySaver maintains context per session thread |
+| Multi-Session | Both | Multiple independent named sessions per browser tab |
+| Live DB Queries | DBMS | Agent can query real Postgres schema and data via `query_postgres` |
+| Human-in-the-Loop | DBMS | Mutating SQL requires user approval before execution |
+| Modal Sandbox | Both | Pure-compute tools run in isolated ephemeral containers (opt-in via `USE_MODAL=true`) |
 
 ---
 
 ## Agent Tools
 
-All tools live in `apps/dbms_assistant/tools.py` and are registered in `build_agent()`.
+### Shared Tools (`apps/shared/study_tools.py`)
 
-### `search_dbms_knowledge(query)`
-Retrieves relevant chunks from the DBMS Chroma vector store using MMR search (k=4, lambda=0.7). Returns page number, content type, and text. Always called before answering conceptual questions.
+These are registered in both agents.
 
-### `explain_sql(sql_query)`
-Sends a SQL query to GPT-4o-mini with a structured prompt to break it down clause by clause. Covers expected output and behavior.
+#### `generate_quiz(topic)`
+Generates a 3-question MCQ on any topic. Questions are progressively harder with answers and explanations. Decorated with `@sandboxed`.
 
-### `generate_quiz(topic)`
-Generates a 3-question multiple choice quiz on any DBMS topic. Questions are progressively harder with answers and explanations.
+#### `generate_flashcards(topic)`
+Generates 5 flashcard pairs (term → definition + example) for any topic, progressively more nuanced. Decorated with `@sandboxed`.
 
-### `create_workbook(topic)`
-Generates a multi-step SQL workbook with shared schema, seed data, and 3 steps (2 SELECT + 1 DML). Returns only schema and problem statements to the agent — `expected_sql` and `hints` are stored in `st.session_state` and never exposed.
+---
 
-### `compare_sql_approaches(sql_query)`
-Given a correct SQL query, generates 1-2 alternative approaches (subquery vs JOIN vs CTE) with structural differences and readability/performance trade-offs.
+### DBMS Tools (`apps/dbms_assistant/tools.py`)
 
-### `diagnose_sql_error(sql_query, error_message)`
-Takes a student's SQL and a raw Postgres error message. Explains what went wrong, why it happened, and gives a directional fix — without revealing the correct solution.
+#### `search_dbms_knowledge(query)`
+Retrieves relevant chunks from the DBMS Chroma vector store using MMR search (k=4, lambda=0.7).
 
-### `generate_schema_diagram(schema_sql)`
-Produces a text-based ERD from CREATE TABLE SQL showing columns, data types, PKs, FKs, and relationships in ASCII format.
+#### `explain_sql(sql_query)`
+Breaks down a SQL query clause by clause. Decorated with `@sandboxed`.
 
-### `generate_flashcards(topic)`
-Generates 5 flashcard pairs (term → definition + example) for any DBMS topic, progressively more nuanced.
+#### `compare_sql_approaches(sql_query)`
+Shows 1-2 alternative approaches (subquery vs JOIN vs CTE) with trade-offs. Decorated with `@sandboxed`.
+
+#### `diagnose_sql_error(sql_query, error_message)`
+Translates a raw Postgres error into a beginner-friendly explanation with a directional fix. Decorated with `@sandboxed`.
+
+#### `generate_schema_diagram(schema_sql)`
+Produces a text-based ERD from CREATE TABLE SQL. Decorated with `@sandboxed`.
+
+#### `create_workbook(topic)`
+Generates a multi-step SQL workbook. Stores full workbook (including `expected_sql` and `hints`) in `st.session_state` — only problem statements returned to the agent. Runs in-process (accesses session state).
+
+#### `query_postgres(sql)`
+Runs a read-only SELECT or introspection query against the connected PostgreSQL database. Runs in-process.
+
+#### `execute_postgres(sql)`
+Requests human approval to run a mutating SQL statement. Returns a sentinel string — never executes immediately. Runs in-process.
+
+---
+
+### Networking Tools (`apps/networking_assistant/tools.py`)
+
+#### `search_networking_knowledge(query)`
+Retrieves relevant chunks from the networking Chroma vector store using MMR search.
+
+#### `simulate_subnet_calculation(cidr)`
+Pure Python CIDR calculation using the `ipaddress` module. Handles subnet splitting. Decorated with `@sandboxed`.
+
+#### `create_networking_workbook(topic)`
+Generates a multi-step networking workbook (analysis/calculation/design steps). Stores full workbook in `net_*` session state keys. Runs in-process.
 
 ---
 
 ### UI-Layer Functions (not agent tools)
 
-These live in `apps/dbms_assistant/evaluator.py` and are called directly from `ui.py` to avoid the LangGraph ToolMessage history mismatch.
+These live in `evaluator.py` and are called directly from `ui.py` to avoid the LangGraph ToolMessage history mismatch.
 
-### `evaluate_student_sql(student_sql)`
-Runs student SQL against the workbook schema in a rolled-back Postgres transaction.
-- **SELECT**: compares result sets (order-independent) and column names
-- **DML**: captures before/after table state for all tables, compares expected vs student state
-
-### `analyze_query_plan(student_sql)`
-Runs `EXPLAIN ANALYZE` on a correct submission, then uses GPT to interpret the plan — scan strategy, most expensive operation, and one performance suggestion.
-
-### `track_learning_progress()`
-Reads `step_results` from session state after workbook completion. Generates a personalized summary: what was mastered, where the student struggled, and the next recommended topic.
+#### DBMS: `evaluate_student_sql`, `analyze_query_plan`, `track_learning_progress`
+#### Networking: `evaluate_networking_answer` (LLM-as-judge, score ≥80 = correct), `track_learning_progress`
 
 ---
 
 ## Workbook System
+
+### DBMS Workbook
 
 ```
 create_workbook("topic")
@@ -207,46 +265,40 @@ correct?   incorrect?
 analyze_      encourage +
 query_plan()  hint available
    │
-advance to Step 2
-        │
-       ...
-        │
-   Step N complete
+advance to Step 2 → Step 3 (DML)
         │
         ▼
   track_learning_progress()
-  Completion Summary in sidebar
 ```
 
-**Workbook JSON structure (stored in session state, never sent to agent):**
-```json
-{
-  "topic": "SQL aggregations",
-  "schema_sql": "CREATE TABLE orders (...)",
-  "seed_sql": "INSERT INTO orders VALUES (...)",
-  "steps": [
-    {
-      "step": 1,
-      "query_type": "SELECT",
-      "problem": "Find total sales per department",
-      "expected_sql": "SELECT department, SUM(sales) FROM orders GROUP BY department",
-      "hints": [
-        "Think about how to group rows",
-        "You need GROUP BY and an aggregate function",
-        "Try: SELECT department, SUM(...) FROM orders GROUP BY department"
-      ]
-    },
-    { "step": 2, "query_type": "SELECT", ... },
-    { "step": 3, "query_type": "DML", ... }
-  ]
-}
+### Networking Workbook
+
+```
+create_networking_workbook("topic")
+        │
+        ▼
+  Step 1 presented (analysis/calculation/design)
+        │
+   student submits free-text answer
+        │
+        ▼
+  evaluate_networking_answer()   ← LLM-as-judge, score 0-100
+        │
+   ┌────┴────┐
+ ≥80?      <80?
+   │           │
+advance    encourage +
+           hint available
+        │
+        ▼
+  track_learning_progress()
 ```
 
 ---
 
 ## SQL Evaluation Engine
 
-All queries run inside a single transaction that is **always rolled back** — no data ever persists in the database.
+All queries run inside a single transaction that is **always rolled back** — no data ever persists.
 
 **SELECT evaluation:**
 1. Execute `schema_sql` + `seed_sql`
@@ -266,12 +318,51 @@ All queries run inside a single transaction that is **always rolled back** — n
 
 ---
 
+## Modal Sandbox
+
+`apps/shared/sandbox.py` provides a `@sandboxed` decorator that runs eligible tools in isolated Modal containers.
+
+**Default behaviour (`USE_MODAL=false`)**: the decorator is a passthrough — zero overhead, zero Modal dependency, fully backward compatible.
+
+**When enabled (`USE_MODAL=true`)**: each decorated tool call spins up an ephemeral Modal container, executes, and is destroyed. No shared state between executions.
+
+### Tools decorated with `@sandboxed`
+
+| Tool | Why sandboxed |
+|---|---|
+| `explain_sql`, `compare_sql_approaches`, `diagnose_sql_error`, `generate_schema_diagram` | Pure LLM calls, no session state |
+| `simulate_subnet_calculation` | Pure compute, no session state |
+| `generate_quiz`, `generate_flashcards` | Pure LLM calls, shared across agents |
+
+### Tools intentionally NOT sandboxed
+
+| Tool | Why excluded |
+|---|---|
+| `create_workbook`, `create_networking_workbook` | Write to `st.session_state` — must run in-process |
+| `query_postgres`, `execute_postgres` | Need `PG_CONFIG` + session state — must run in-process |
+
+### Enabling Modal
+
+```bash
+# 1. Authenticate
+modal token new
+
+# 2. Create secrets in Modal dashboard
+modal secret create openai-secret OPENAI_API_KEY=sk-...
+modal secret create aws-bedrock-secret AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...
+
+# 3. Flip the flag in .env
+USE_MODAL=true
+```
+
+---
+
 ## Setup
 
 **Prerequisites:**
 - Python 3.11+
 - [Postgres.app](https://postgresapp.com/) (macOS) or any PostgreSQL 14+ instance
-- OpenAI API key
+- AWS account with Bedrock model access enabled (Claude 3.5 Haiku) — or OpenAI API key
 
 **1. Clone the repo**
 ```bash
@@ -293,13 +384,30 @@ pip install -r requirements.txt
 **4. Set environment variables**
 ```bash
 cp .env.example .env
-# Edit .env and add your key:
-# OPENAI_API_KEY=sk-...
 ```
 
-**5. Configure PostgreSQL**
+Edit `.env`:
+```bash
+# LLM provider — bedrock (default) or openai
+LLM_PROVIDER=bedrock
+AWS_DEFAULT_REGION=us-east-1
 
-Update `PG_CONFIG` in `apps/dbms_assistant/config.py` to match your local Postgres:
+# Only needed if LLM_PROVIDER=openai
+# OPENAI_API_KEY=sk-...
+
+# Modal sandbox — false (default, in-process) or true (isolated containers)
+USE_MODAL=false
+```
+
+AWS credentials come from `~/.aws/credentials` or instance role — never in `.env`.
+
+**5. Enable Bedrock model access**
+
+AWS Console → Bedrock → Model access → enable `Claude 3.5 Haiku` in your region.
+
+**6. Configure PostgreSQL** (DBMS agent only)
+
+Update `PG_CONFIG` in `apps/dbms_assistant/config.py`:
 ```python
 PG_CONFIG = {
     "host": "localhost",
@@ -309,7 +417,7 @@ PG_CONFIG = {
 }
 ```
 
-**6. Build the vector stores**
+**7. Build the vector stores**
 ```bash
 # DBMS assistant
 python pipeline/process_document.py data/dbms/DATABASE_MANAGEMENT_SYSTEMS.pdf data/dbms
@@ -322,7 +430,12 @@ python pipeline/process_document.py data/intro-to-ai/Intro_to_AI_transcript.pdf 
 
 ## Running the Apps
 
-**DBMS Learning Assistant:**
+**Multi-page app (home + all agents):**
+```bash
+streamlit run apps/home.py
+```
+
+**DBMS agent directly:**
 ```bash
 streamlit run apps/dbms_assistant/ui.py
 ```
@@ -341,34 +454,44 @@ source venv/bin/activate
 pytest tests/ -v
 ```
 
-- 47 tests across 9 test classes
-- Zero API cost — all OpenAI, Chroma, and PostgreSQL calls are mocked
+- 104 tests across 2 test files, 85% coverage
+- Zero API cost — all Bedrock, OpenAI, Chroma, PostgreSQL, and Modal calls are mocked
 - Streamlit is stubbed via `tests/conftest.py` — no running server needed
 
-**Test classes:**
+**Test files:**
 
-| Class | Tests |
-|---|---|
-| `TestSearchDbmsKnowledge` | RAG retrieval, empty results, multi-doc formatting |
-| `TestExplainSql` | LLM call, prompt content |
-| `TestGenerateQuiz` | Quiz content, topic in prompt |
-| `TestCreateWorkbook` | Solution hiding, session state, JSON parsing, fence stripping |
-| `TestGetTableNames` | Single/multi table, IF NOT EXISTS, case insensitivity |
-| `TestEvaluateStudentSql` | Correct/incorrect SELECT, DML, errors, rollback, connection close |
-| `TestIsSqlSubmission` | SQL keyword detection, workbook state checks |
-| `TestIsHintRequest` | Hint phrase detection |
-| `TestInvokeAgent` | Last AI message extraction, tool call skipping |
+| File | Tests | Coverage |
+|---|---|---|
+| `tests/test_dbms_agent.py` | 61 | DBMS tools, evaluator, routing, agent |
+| `tests/test_networking_agent.py` | 43 | Networking tools, evaluator, routing |
+
+---
+
+## Building the Vector Stores
+
+```bash
+# Single subject
+python pipeline/process_document.py data/dbms/DATABASE_MANAGEMENT_SYSTEMS.pdf data/dbms
+
+# All subjects via shell script
+bash pipeline/build_vector_stores.sh
+
+# Single subject via shell script
+bash pipeline/build_vector_stores.sh --subject dbms
+```
 
 ---
 
 ## Session State Reference
 
+### DBMS Agent Keys
+
 | Key | Type | Description |
 |---|---|---|
 | `sessions` | `dict` | All named sessions: `{name: {messages, thread_id, ...}}` |
 | `active_session` | `str` | Name of the currently active session |
-| `messages` | `list[HumanMessage \| AIMessage]` | Chat history for UI rendering |
-| `thread_id` | `str` | LangGraph MemorySaver thread identifier for the active session |
+| `messages` | `list` | Chat history for UI rendering |
+| `thread_id` | `str` | LangGraph MemorySaver thread identifier |
 | `active_workbook` | `dict` | Full workbook including `expected_sql` and `hints` |
 | `current_step` | `int` | 0-based index of the current workbook step |
 | `hint_level` | `int` | Number of hints revealed for the current step |
@@ -377,26 +500,43 @@ pytest tests/ -v
 | `pending_input` | `str` | Starter prompt clicked — consumed on next rerun |
 | `pending_sql_approval` | `str` | Mutating SQL awaiting human approval |
 
+### Networking Agent Keys (prefixed `net_` to avoid collision)
+
+| Key | Type | Description |
+|---|---|---|
+| `net_active_workbook` | `dict` | Full workbook including `expected_answer`, `key_points`, `hints` |
+| `net_current_step` | `int` | 0-based index of the current workbook step |
+| `net_hint_level` | `int` | Number of hints revealed for the current step |
+| `net_attempts` | `int` | Number of answer submissions for the current step |
+| `net_step_results` | `list[dict]` | Per-step result: `{correct, score, attempts, hints_used}` |
+
 ---
 
-## Extending the Agent
+## Extending the Platform
 
-**Add a new agent tool:**
-1. Define a function with `@tool` decorator in `apps/dbms_assistant/tools.py` — the docstring is what the agent reads to decide when to call it
-2. Add it to the `tools` list in `build_agent()` in `apps/dbms_assistant/agent.py`
-3. Add a bullet describing it in `SYSTEM_PROMPT` in `apps/dbms_assistant/config.py`
-4. Restart the app to clear `@st.cache_resource`
+### Add a new subject agent
 
-**Add a UI-layer function (Postgres access):**
-1. Add the function to `apps/dbms_assistant/evaluator.py`
-2. Import and call it directly from `apps/dbms_assistant/ui.py`
-3. Do NOT register it as an `@tool` — this avoids the LangGraph ToolMessage history mismatch
+1. Create `apps/<subject>_assistant/config.py` — `VECTOR_STORE_DIR`, `SYSTEM_PROMPT`
+2. Create `apps/<subject>_assistant/tools.py` — subject-specific `@tool` functions
+3. Create `apps/<subject>_assistant/agent.py` — thin wrapper around `build_agent`
+4. Create `apps/pages/N_<Subject>_Assistant.py` — Streamlit page
+5. Build the vector store: `python pipeline/process_document.py data/<subject>/book.pdf data/<subject>`
 
-**Add more course material to RAG:**
-```bash
-python pipeline/process_document.py data/new_book.pdf data/dbms
-```
-This appends new chunks to the existing Chroma vector store.
+No changes to `apps/shared/` needed.
+
+### Add a new agent tool
+
+1. Define a function with `@tool` in the subject's `tools.py` — the docstring is what the agent reads
+2. Add `@sandboxed` if the tool is a pure LLM call or pure compute (no `st.session_state` access)
+3. Add it to the `tools` tuple in the subject's `agent.py`
+4. Add a bullet describing it in `SYSTEM_PROMPT` in `config.py`
+5. Restart the app to clear `@st.cache_resource`
+
+### Add a UI-layer function (Postgres or session state access)
+
+1. Add the function to `evaluator.py`
+2. Import and call it directly from `ui.py`
+3. Do NOT register it as a `@tool` and do NOT add `@sandboxed` — this avoids the LangGraph ToolMessage history mismatch
 
 ---
 
@@ -404,11 +544,12 @@ This appends new chunks to the existing Chroma vector store.
 
 | Component | Technology |
 |---|---|
-| LLM | GPT-4o-mini (OpenAI) |
+| LLM | AWS Bedrock — Claude 3.5 Haiku (default) / GPT-4o-mini (OpenAI fallback) |
 | Agent Framework | LangGraph ReAct |
 | Agent Memory | LangGraph MemorySaver |
-| RAG / Vector Store | Chroma + `text-embedding-3-small` |
+| RAG / Vector Store | Chroma + `text-embedding-3-small` (OpenAI embeddings) |
 | PDF Processing | PyMuPDF + Tesseract OCR |
 | Database | PostgreSQL (psycopg2) |
-| UI | Streamlit |
+| UI | Streamlit multi-page |
+| Sandbox | Modal (opt-in, `USE_MODAL=true`) |
 | Testing | pytest + unittest.mock |
