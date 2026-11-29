@@ -1,12 +1,10 @@
 """
 conftest.py — stubs streamlit at sys.modules level so all agents can be
 imported without a running Streamlit server. Runs once for the whole session.
-Also patches apps.shared.llm.get_llm so tests are zero-cost regardless of
-whether LLM_PROVIDER is set to bedrock or openai.
 """
 
 import sys
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
