@@ -12,6 +12,7 @@ from langchain_core.messages import HumanMessage
 
 from apps.dbms_assistant.config import VECTOR_STORE_DIR, PG_CONFIG
 from apps.shared.rag_tools import make_search_tool
+from apps.shared.sandbox import sandboxed
 import apps.shared.llm as _llm
 
 # SQL keywords that mutate state — require human approval via execute_postgres
@@ -29,6 +30,7 @@ search_dbms_knowledge = make_search_tool(
 
 
 @tool
+@sandboxed
 def explain_sql(sql_query: str) -> str:
     """
     Explain a SQL query step-by-step. Breaks down each clause and describes what it does.
@@ -44,6 +46,7 @@ def explain_sql(sql_query: str) -> str:
 
 
 @tool
+@sandboxed
 def compare_sql_approaches(sql_query: str) -> str:
     """
     Given a correct SQL query, generate 1-2 alternative ways to write the same query.
@@ -64,6 +67,7 @@ def compare_sql_approaches(sql_query: str) -> str:
 
 
 @tool
+@sandboxed
 def diagnose_sql_error(sql_query: str, error_message: str) -> str:
     """
     Explain a PostgreSQL error message in plain English given the student's SQL and the error.
@@ -84,6 +88,7 @@ def diagnose_sql_error(sql_query: str, error_message: str) -> str:
 
 
 @tool
+@sandboxed
 def generate_schema_diagram(schema_sql: str) -> str:
     """
     Given CREATE TABLE SQL, produce a structured text-based ERD showing tables, columns,

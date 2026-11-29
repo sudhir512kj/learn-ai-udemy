@@ -5,10 +5,12 @@ Each tool accepts a plain topic string and has no dependency on any subject modu
 
 from langchain_core.tools import tool
 from langchain_core.messages import HumanMessage
+from apps.shared.sandbox import sandboxed
 import apps.shared.llm as _llm
 
 
 @tool
+@sandboxed
 def generate_quiz(topic: str) -> str:
     """
     Generate a short 3-question multiple choice quiz on any topic.
@@ -28,6 +30,7 @@ def generate_quiz(topic: str) -> str:
 
 
 @tool
+@sandboxed
 def generate_flashcards(topic: str) -> str:
     """
     Generate 5 flashcard pairs (term -> definition + example) for any topic.

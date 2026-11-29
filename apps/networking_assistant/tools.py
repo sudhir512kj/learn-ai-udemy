@@ -12,6 +12,7 @@ from langchain_core.messages import HumanMessage
 
 from apps.networking_assistant.config import VECTOR_STORE_DIR
 from apps.shared.rag_tools import make_search_tool
+from apps.shared.sandbox import sandboxed
 import apps.shared.llm as _llm
 
 search_networking_knowledge = make_search_tool(
@@ -22,6 +23,7 @@ search_networking_knowledge = make_search_tool(
 
 
 @tool
+@sandboxed
 def simulate_subnet_calculation(cidr: str) -> str:
     """
     Calculate and display all subnet details for a given CIDR notation address.
