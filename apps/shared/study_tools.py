@@ -35,16 +35,21 @@ def generate_flashcards(topic: str) -> str:
     """
     Generate 5 flashcard pairs (term -> definition + example) for any topic.
     Input should be a topic like 'normalization', 'OSI model', 'binary trees', etc.
+    Returns a JSON string with a 'topic' key and a 'cards' list.
     """
     llm = _llm.get_llm(temperature=0.5)
     prompt = (
         f"Create 5 flashcards for a student on the topic: \"{topic}\".\n\n"
-        "Format each flashcard as:\n"
-        "Card <n>\n"
-        "Term: <term or concept>\n"
-        "Definition: <clear, concise definition - 1-2 sentences>\n"
-        "Example: <short example or real-world analogy>\n\n"
+        "Return ONLY a JSON object in this exact format, no markdown fences:\n"
+        "{\"topic\": \"<topic>\", \"cards\": [{\"term\": \"...\", \"definition\": \"...\", \"example\": \"...\"}]}\n\n"
         "Cover key vocabulary, patterns, and important distinctions.\n"
         "Make them progressively more nuanced."
     )
-    return llm.invoke([HumanMessage(content=prompt)]).content
+    import json, re
+    raw = llm.invoke([HumanMessage(content=prompt)]).content
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip())
+    try:
+        json.loads(raw)  # validate
+        return raw
+    except Exception:
+        return raw  # fall back to plain text — UI handles both

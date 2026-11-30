@@ -26,6 +26,7 @@ from apps.dbms_assistant.agent import invoke_agent, notify_agent_approval
 from apps.dbms_assistant.evaluator import evaluate_student_sql, analyze_query_plan, track_learning_progress
 from apps.dbms_assistant.routing import is_sql_submission, is_hint_request
 from apps.dbms_assistant.config import PG_CONFIG
+from apps.shared.flashcard_ui import render_flashcards
 
 load_dotenv()
 
@@ -174,7 +175,10 @@ st.divider()
 for msg in st.session_state.messages:
     role = "user" if isinstance(msg, HumanMessage) else "assistant"
     with st.chat_message(role):
-        st.markdown(msg.content)
+        if role == "assistant" and not render_flashcards(msg.content):
+            st.markdown(msg.content)
+        elif role == "user":
+            st.markdown(msg.content)
 
 if not st.session_state.messages:
     st.markdown("**Try asking:**")
@@ -311,7 +315,8 @@ if user_input:
             st.exception(e)
 
     with st.chat_message("assistant"):
-        st.markdown(response)
+        if not render_flashcards(response):
+            st.markdown(response)
     st.session_state.messages.append(AIMessage(content=response))
     _save_session(st.session_state.active_session)
     st.rerun()

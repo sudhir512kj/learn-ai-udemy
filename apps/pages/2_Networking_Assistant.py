@@ -19,6 +19,7 @@ from dotenv import load_dotenv  # noqa: E402
 from apps.networking_assistant.agent import invoke_agent  # noqa: E402
 from apps.networking_assistant.evaluator import evaluate_networking_answer, track_learning_progress  # noqa: E402
 from apps.networking_assistant.routing import is_workbook_answer, is_hint_request  # noqa: E402
+from apps.shared.flashcard_ui import render_flashcards  # noqa: E402
 
 load_dotenv()
 
@@ -169,7 +170,10 @@ st.divider()
 for msg in st.session_state.net_messages:
     role = "user" if isinstance(msg, HumanMessage) else "assistant"
     with st.chat_message(role):
-        st.markdown(msg.content)
+        if role == "assistant" and not render_flashcards(msg.content):
+            st.markdown(msg.content)
+        elif role == "user":
+            st.markdown(msg.content)
 
 if not st.session_state.net_messages:
     st.markdown("**Try asking:**")
@@ -269,7 +273,8 @@ if user_input:
             st.exception(e)
 
     with st.chat_message("assistant"):
-        st.markdown(response)
+        if not render_flashcards(response):
+            st.markdown(response)
     st.session_state.net_messages.append(AIMessage(content=response))
     _save_session(st.session_state.net_active_session)
     st.rerun()
