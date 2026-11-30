@@ -30,7 +30,7 @@ from apps.api.evaluators import (
     track_networking_progress,
 )
 from apps.dbms_assistant.routing import is_sql_submission, is_hint_request as dbms_hint
-from apps.networking_assistant.routing import is_workbook_answer, is_hint_request as net_hint
+from apps.networking_assistant.routing import is_hint_request as net_hint
 
 load_dotenv()
 
@@ -104,7 +104,7 @@ def dbms_chat(req: ChatRequest):
         st.session_state = _SessionProxy(req.thread_id)
 
         hint = dbms_hint(req.message)
-        is_sql = is_sql_submission(req.message)
+        is_sql_submission(req.message)
 
         st.session_state = original
 

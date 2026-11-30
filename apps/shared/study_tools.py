@@ -96,7 +96,7 @@ def _parse_plain_text_flashcards(text: str, topic: str) -> list:
     i = 0
     while i < len(blocks) and len(cards) < 5:
         block = blocks[i]
-        lines = [l.strip() for l in block.splitlines() if l.strip()]
+        lines = [line.strip() for line in block.splitlines() if line.strip()]
 
         term = ""
         definition = ""
@@ -115,7 +115,7 @@ def _parse_plain_text_flashcards(text: str, topic: str) -> list:
 
         # Layout B: term block has no definition — peek at next block
         if term and not definition and i + 1 < len(blocks):
-            next_lines = [l.strip() for l in blocks[i + 1].splitlines() if l.strip()]
+            next_lines = [line.strip() for line in blocks[i + 1].splitlines() if line.strip()]
             for line in next_lines:
                 low = line.lower()
                 if low.startswith("definition:"):

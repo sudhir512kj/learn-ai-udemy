@@ -15,7 +15,6 @@ from langchain_core.tools import tool
 from langchain_community.retrievers import BM25Retriever
 from langchain_core.documents import Document
 
-from llama_index.core import VectorStoreIndex, Document as LlamaDocument
 from llama_index.core.postprocessor import SentenceTransformerRerank
 
 

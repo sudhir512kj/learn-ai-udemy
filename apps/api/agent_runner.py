@@ -5,7 +5,6 @@ create_workbook and create_networking_workbook can write to session state.
 """
 
 import streamlit as st
-from apps.api import session_store
 from apps.api.evaluators import _SessionProxy
 
 
