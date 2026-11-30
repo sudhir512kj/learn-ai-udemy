@@ -4,6 +4,12 @@ Document Processor for AI Agent Workbook
 Extracts theory text, code examples, and image/diagram descriptions from a PDF.
 Supports both normal (text-based) and scanned (image-based) PDFs via OCR.
 
+Chunking strategy:
+  - Theory text  → SentenceWindowNodeParser (window_size=3) — each sentence stored
+                   with 3-sentence context window in metadata for retrieval
+  - Code blocks  → kept intact (no splitting)
+  - Image captions → kept intact
+
 Usage:
     python process_document.py <path_to_pdf> <output_vector_store_dir>
 
@@ -23,19 +29,20 @@ import io
 from dotenv import load_dotenv
 from openai import OpenAI
 from langchain_core.documents import Document
-from langchain_text_splitters import TokenTextSplitter
 from langchain_openai import OpenAIEmbeddings
 from langchain_chroma.vectorstores import Chroma
+
+from llama_index.core import Document as LlamaDocument
+from llama_index.core.node_parser import SentenceWindowNodeParser
 
 load_dotenv()
 
 openai_client = OpenAI()
 
-CODE_PATTERN = re.compile(r"((?:(?:def |class |import |from |#|>>>|\.\.\.|\w+ ?=).*\n?){3,})", re.MULTILINE)
+CODE_PATTERN = re.compile(r"((?:(?:def |class |import |from |#|>>>|\.\.\.|\\w+ ?=).*\n?){3,})", re.MULTILINE)
 
 
 def is_scanned_pdf(doc: fitz.Document, sample_pages: int = 3) -> bool:
-    """Check if PDF is scanned by testing if first few pages have extractable text."""
     pages_to_check = min(sample_pages, len(doc))
     for i in range(pages_to_check):
         if doc[i].get_text("text").strip():
@@ -44,7 +51,6 @@ def is_scanned_pdf(doc: fitz.Document, sample_pages: int = 3) -> bool:
 
 
 def ocr_page(page: fitz.Page) -> str:
-    """Render a PDF page to image and run OCR on it."""
     pix = page.get_pixmap(dpi=300)
     img = Image.open(io.BytesIO(pix.tobytes("png")))
     return pytesseract.image_to_string(img)
@@ -98,7 +104,6 @@ def extract_chunks_from_pdf(pdf_path: str) -> list[Document]:
         # --- Separate code blocks from theory ---
         last_end = 0
         for match in CODE_PATTERN.finditer(text):
-            # Theory text before this code block
             theory_text = text[last_end:match.start()].strip()
             if theory_text:
                 documents.append(Document(
@@ -106,7 +111,6 @@ def extract_chunks_from_pdf(pdf_path: str) -> list[Document]:
                     metadata={"type": "theory", "page": page_num, "source": pdf_path}
                 ))
 
-            # Code block
             code_text = match.group(0).strip()
             if code_text:
                 documents.append(Document(
@@ -116,7 +120,6 @@ def extract_chunks_from_pdf(pdf_path: str) -> list[Document]:
 
             last_end = match.end()
 
-        # Remaining theory text after last code block
         remaining = text[last_end:].strip()
         if remaining:
             documents.append(Document(
@@ -128,27 +131,59 @@ def extract_chunks_from_pdf(pdf_path: str) -> list[Document]:
     return documents
 
 
+def _apply_sentence_window(theory_chunks: list[Document]) -> list[Document]:
+    """
+    Apply SentenceWindowNodeParser to theory chunks.
+    Each sentence becomes its own chunk; the surrounding window (3 sentences)
+    is stored in metadata['window'] for context-enriched retrieval.
+    Returns LangChain Documents with window metadata preserved.
+    """
+    parser = SentenceWindowNodeParser.from_defaults(
+        window_size=3,
+        window_metadata_key="window",
+        original_text_metadata_key="original_sentence",
+    )
+
+    llama_docs = [
+        LlamaDocument(
+            text=chunk.page_content,
+            metadata={k: v for k, v in chunk.metadata.items()}
+        )
+        for chunk in theory_chunks
+    ]
+
+    nodes = parser.get_nodes_from_documents(llama_docs)
+
+    result = []
+    for node in nodes:
+        result.append(Document(
+            page_content=node.get_content(),
+            metadata={
+                **node.metadata,
+                "window": node.metadata.get("window", node.get_content()),
+            }
+        ))
+    return result
+
+
 def process_document(pdf_path: str, output_dir: str):
     print(f"Processing: {pdf_path}")
 
     raw_chunks = extract_chunks_from_pdf(pdf_path)
     print(f"  Extracted {len(raw_chunks)} raw chunks (theory/code/image)")
 
-    # Split only theory chunks further; keep code and image chunks intact
-    splitter = TokenTextSplitter(encoding_name="cl100k_base", chunk_size=200, chunk_overlap=40)
+    theory_chunks = [c for c in raw_chunks if c.metadata["type"] == "theory"]
+    non_theory_chunks = [c for c in raw_chunks if c.metadata["type"] != "theory"]
 
-    final_chunks = []
-    for chunk in raw_chunks:
-        if chunk.metadata["type"] == "theory":
-            final_chunks.extend(splitter.split_documents([chunk]))
-        else:
-            final_chunks.append(chunk)
+    windowed_chunks = _apply_sentence_window(theory_chunks)
+    print(f"  Sentence window expanded theory: {len(theory_chunks)} → {len(windowed_chunks)} chunks")
 
-    print(f"  Total chunks after splitting: {len(final_chunks)}")
+    final_chunks = windowed_chunks + non_theory_chunks
+    print(f"  Total chunks: {len(final_chunks)}")
 
     type_counts = {}
     for c in final_chunks:
-        t = c.metadata["type"]
+        t = c.metadata.get("type", "theory")
         type_counts[t] = type_counts.get(t, 0) + 1
     for t, count in type_counts.items():
         print(f"    {t}: {count} chunks")

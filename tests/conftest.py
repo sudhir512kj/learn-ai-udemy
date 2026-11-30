@@ -34,7 +34,16 @@ _st_stub.cache_resource = lambda fn: fn   # @st.cache_resource becomes a no-op d
 sys.modules.setdefault("streamlit", _st_stub)
 
 # Stub heavy optional dependencies so imports never fail in CI
-for _mod in ("langchain_aws", "boto3", "botocore", "paramiko", "modal"):
+for _mod in (
+    "langchain_aws", "boto3", "botocore", "paramiko", "modal",
+    "langchain_community", "langchain_community.retrievers",
+    "llama_index", "llama_index.core", "llama_index.core.node_parser",
+    "llama_index.core.postprocessor", "llama_index.core.schema",
+    "llama_index.postprocessor",
+    "llama_index.postprocessor.flag_embedding_reranker",
+    "llama_index.retrievers", "llama_index.retrievers.bm25",
+    "sentence_transformers", "flagembedding",
+):
     sys.modules.setdefault(_mod, MagicMock())
 
 

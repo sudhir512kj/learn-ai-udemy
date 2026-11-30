@@ -82,22 +82,20 @@ def _fake_conn(rows, cols):
 class TestSearchDbmsKnowledge:
 
     def test_returns_formatted_results(self, mock_retriever, mock_doc):
-        with patch("apps.shared.rag_tools._load_retriever", return_value=mock_retriever):
+        with patch("apps.shared.rag_tools._hybrid_retrieve", return_value=[mock_doc]), \
+             patch("apps.shared.rag_tools._rerank", return_value=[mock_doc]):
             result = search_dbms_knowledge.invoke({"query": "What is a transaction?"})
         assert "Page 1" in result
         assert mock_doc.page_content in result
 
     def test_returns_no_content_message_when_empty(self):
-        empty = MagicMock()
-        empty.invoke.return_value = []
-        with patch("apps.shared.rag_tools._load_retriever", return_value=empty):
+        with patch("apps.shared.rag_tools._hybrid_retrieve", return_value=[]):
             result = search_dbms_knowledge.invoke({"query": "unknown topic"})
         assert "No relevant content" in result
 
     def test_multiple_docs_separated_by_divider(self, mock_doc):
-        r = MagicMock()
-        r.invoke.return_value = [mock_doc, mock_doc]
-        with patch("apps.shared.rag_tools._load_retriever", return_value=r):
+        with patch("apps.shared.rag_tools._hybrid_retrieve", return_value=[mock_doc, mock_doc]), \
+             patch("apps.shared.rag_tools._rerank", return_value=[mock_doc, mock_doc]):
             result = search_dbms_knowledge.invoke({"query": "joins"})
         assert "---" in result
 
