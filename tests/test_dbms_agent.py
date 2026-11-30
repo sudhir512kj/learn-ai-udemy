@@ -426,18 +426,36 @@ class TestGenerateFlashcards:
 
     def test_returns_flashcard_content(self):
         mock_llm = MagicMock()
-        mock_llm.invoke.return_value = MagicMock(content="Card 1\nTerm: ACID\nDefinition: ...")
+        mock_llm.invoke.return_value = MagicMock(content='{"topic": "transactions", "cards": [{"term": "ACID", "definition": "Atomicity, Consistency, Isolation, Durability", "example": "A bank transfer"}]}')
         with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             result = generate_flashcards.invoke({"topic": "transactions"})
-        assert "Card 1" in result
+        import json
+        data = json.loads(result)
+        assert data["topic"] == "transactions"
+        assert len(data["cards"]) == 1
+        assert data["cards"][0]["term"] == "ACID"
 
     def test_topic_included_in_prompt(self):
         mock_llm = MagicMock()
-        mock_llm.invoke.return_value = MagicMock(content="flashcard content")
+        mock_llm.invoke.return_value = MagicMock(content='{"topic": "indexing", "cards": []}')
         with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             generate_flashcards.invoke({"topic": "indexing"})
         prompt_content = mock_llm.invoke.call_args[0][0][0].content
         assert "indexing" in prompt_content
+
+    def test_parses_plain_text_fallback(self):
+        mock_llm = MagicMock()
+        mock_llm.invoke.return_value = MagicMock(content=(
+            "Indexing\n\n"
+            "Definition: A data structure for fast retrieval.\n"
+            "Example: Index on employee_id.\n"
+        ))
+        with patch("apps.shared.llm.get_llm", return_value=mock_llm):
+            result = generate_flashcards.invoke({"topic": "indexing"})
+        import json
+        data = json.loads(result)
+        assert data["topic"] == "indexing"
+        assert data["cards"][0]["term"] == "Indexing"
 
 
 # ── 11. compare_sql_approaches ───────────────────────────────────────────────

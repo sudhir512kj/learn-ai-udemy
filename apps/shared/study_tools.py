@@ -37,24 +37,96 @@ def generate_flashcards(topic: str) -> str:
     Input should be a topic like 'normalization', 'OSI model', 'binary trees', etc.
     Returns a JSON string with a 'topic' key and a 'cards' list.
     """
+    import json as _json
+    import re as _re
+
     llm = _llm.get_llm(temperature=0.5)
     prompt = (
         f"Create 5 flashcards for a student on the topic: \"{topic}\".\n\n"
-        "Return ONLY a valid JSON object, no markdown fences, no extra text:\n"
+        "You MUST respond with ONLY a raw JSON object — no prose, no markdown, no explanation.\n"
+        "Exact format required:\n"
         '{"topic": "<topic>", "cards": [{"term": "...", "definition": "...", "example": "..."}]}\n\n'
         "Cover key vocabulary, patterns, and important distinctions.\n"
         "Make them progressively more nuanced. Include exactly 5 cards."
     )
-    import json as _json
-    import re as _re
     raw = llm.invoke([HumanMessage(content=prompt)]).content.strip()
+
+    # Strip markdown fences if present
     raw = _re.sub(r"^```(?:json)?\s*|\s*```$", "", raw).strip()
-    # extract first JSON object if LLM added surrounding text
-    match = _re.search(r"\{.*\}", raw, _re.DOTALL)
+
+    # Try to extract JSON object if LLM added surrounding prose
+    match = _re.search(r"\{[\s\S]*\}", raw)
     if match:
-        raw = match.group(0)
-    try:
-        _json.loads(raw)
-        return raw
-    except Exception:
-        return raw
+        candidate = match.group(0)
+        try:
+            _json.loads(candidate)
+            return candidate
+        except Exception:
+            pass
+
+    # LLM returned plain text — parse it into flashcard JSON
+    cards = _parse_plain_text_flashcards(raw, topic)
+    return _json.dumps({"topic": topic, "cards": cards})
+
+
+def _parse_plain_text_flashcards(text: str, topic: str) -> list:
+    """
+    Parse plain-text flashcard output into structured card dicts.
+    Handles two layouts the LLM commonly produces:
+      Layout A — term and labels in same block:
+        Primary Index
+        Definition: ...
+        Example: ...
+
+      Layout B — term alone, then definition block:
+        Primary Index
+
+        Definition: ...
+        Example: ...
+    """
+    import re as _re
+
+    cards = []
+    blocks = [b.strip() for b in _re.split(r"\n{2,}", text.strip()) if b.strip()]
+    # Skip pure intro/outro lines
+    blocks = [b for b in blocks if not _re.match(
+        r"^(here are|feel free|let me know|these flashcards|below are)", b.lower()
+    )]
+
+    i = 0
+    while i < len(blocks) and len(cards) < 5:
+        block = blocks[i]
+        lines = [l.strip() for l in block.splitlines() if l.strip()]
+
+        term = ""
+        definition = ""
+        example = ""
+
+        for line in lines:
+            low = line.lower()
+            if low.startswith("definition:"):
+                definition = line[len("definition:"):].strip()
+            elif low.startswith("example:"):
+                example = line[len("example:"):].strip()
+            elif low.startswith("term:"):
+                term = line[len("term:"):].strip()
+            elif not term and not _re.match(r"^card \d+", low):
+                term = _re.sub(r"^[*_#\d.]+\s*|[*_#]+$", "", line).strip()
+
+        # Layout B: term block has no definition — peek at next block
+        if term and not definition and i + 1 < len(blocks):
+            next_lines = [l.strip() for l in blocks[i + 1].splitlines() if l.strip()]
+            for line in next_lines:
+                low = line.lower()
+                if low.startswith("definition:"):
+                    definition = line[len("definition:"):].strip()
+                elif low.startswith("example:"):
+                    example = line[len("example:"):].strip()
+            if definition:
+                i += 1  # consumed next block
+
+        if term and definition:
+            cards.append({"term": term, "definition": definition, "example": example})
+        i += 1
+
+    return cards
