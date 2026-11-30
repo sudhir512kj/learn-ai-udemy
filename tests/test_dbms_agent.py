@@ -425,16 +425,16 @@ class TestInvokeAgent:
 class TestGenerateFlashcards:
 
     def test_returns_flashcard_content(self):
+        import json as _json
         mock_llm = MagicMock()
         card = {"term": "ACID", "definition": "Atomicity, Consistency, Isolation, Durability",
                 "example": "A bank transfer"}
         mock_llm.invoke.return_value = MagicMock(
-            content=json.dumps({"topic": "transactions", "cards": [card]})
+            content=_json.dumps({"topic": "transactions", "cards": [card]})
         )
         with patch("apps.shared.llm.get_llm", return_value=mock_llm):
             result = generate_flashcards.invoke({"topic": "transactions"})
-        import json
-        data = json.loads(result)
+        data = _json.loads(result)
         assert data["topic"] == "transactions"
         assert len(data["cards"]) == 1
         assert data["cards"][0]["term"] == "ACID"
