@@ -40,16 +40,21 @@ def generate_flashcards(topic: str) -> str:
     llm = _llm.get_llm(temperature=0.5)
     prompt = (
         f"Create 5 flashcards for a student on the topic: \"{topic}\".\n\n"
-        "Return ONLY a JSON object in this exact format, no markdown fences:\n"
-        "{\"topic\": \"<topic>\", \"cards\": [{\"term\": \"...\", \"definition\": \"...\", \"example\": \"...\"}]}\n\n"
+        "Return ONLY a valid JSON object, no markdown fences, no extra text:\n"
+        '{"topic": "<topic>", "cards": [{"term": "...", "definition": "...", "example": "..."}]}\n\n'
         "Cover key vocabulary, patterns, and important distinctions.\n"
-        "Make them progressively more nuanced."
+        "Make them progressively more nuanced. Include exactly 5 cards."
     )
-    import json, re
-    raw = llm.invoke([HumanMessage(content=prompt)]).content
-    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip())
+    import json as _json
+    import re as _re
+    raw = llm.invoke([HumanMessage(content=prompt)]).content.strip()
+    raw = _re.sub(r"^```(?:json)?\s*|\s*```$", "", raw).strip()
+    # extract first JSON object if LLM added surrounding text
+    match = _re.search(r"\{.*\}", raw, _re.DOTALL)
+    if match:
+        raw = match.group(0)
     try:
-        json.loads(raw)  # validate
+        _json.loads(raw)
         return raw
     except Exception:
-        return raw  # fall back to plain text — UI handles both
+        return raw

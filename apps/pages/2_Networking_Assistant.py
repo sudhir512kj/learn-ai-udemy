@@ -167,10 +167,10 @@ st.title("🌐 Networking Learning Assistant")
 st.caption("Your AI tutor for Computer Networking — ask about protocols, OSI model, TCP/IP, routing, and more!")
 st.divider()
 
-for msg in st.session_state.net_messages:
+for i, msg in enumerate(st.session_state.net_messages):
     role = "user" if isinstance(msg, HumanMessage) else "assistant"
     with st.chat_message(role):
-        if role == "assistant" and not render_flashcards(msg.content):
+        if role == "assistant" and not render_flashcards(msg.content, carousel_key=f"net_fc_{i}"):
             st.markdown(msg.content)
         elif role == "user":
             st.markdown(msg.content)
@@ -273,7 +273,8 @@ if user_input:
             st.exception(e)
 
     with st.chat_message("assistant"):
-        if not render_flashcards(response):
+        last_idx = len(st.session_state.net_messages)
+        if not render_flashcards(response, carousel_key=f"net_fc_{last_idx}"):
             st.markdown(response)
     st.session_state.net_messages.append(AIMessage(content=response))
     _save_session(st.session_state.net_active_session)
