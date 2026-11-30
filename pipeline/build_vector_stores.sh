@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/opt/homebrew/bin/bash
 # =============================================================================
 # build_vector_stores.sh
 # Builds all Chroma vector stores for production.
