@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { useNavigate } from "react-router-dom";
 import { v4 as uuidv4 } from "uuid";
 import ChatMessage from "../components/ChatMessage";
 import WorkbookPanel from "../components/WorkbookPanel";
@@ -17,18 +18,58 @@ function isSqlLike(text: string): boolean {
   return /^\s*(SELECT|INSERT|UPDATE|DELETE|WITH|CREATE|DROP|ALTER)\b/i.test(text);
 }
 
+interface SessionData {
+  threadId: string;
+  messages: Message[];
+  workbook: WorkbookState | null;
+  pendingSql: string | null;
+}
+
+function makeSessionName(sessions: Record<string, SessionData>) {
+  let i = 1;
+  while (sessions[`Session ${i}`]) i++;
+  return `Session ${i}`;
+}
+
 export default function ChatPage({ subject, title, icon, starters }: Props) {
-  const [threadId, setThreadId] = useState<string>("");
-  const [messages, setMessages] = useState<Message[]>([]);
+  const navigate = useNavigate();
+  const [sessions, setSessions] = useState<Record<string, SessionData>>({});
+  const [activeSession, setActiveSession] = useState<string>("");
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
-  const [pendingSql, setPendingSql] = useState<string | null>(null);
-  const [workbook, setWorkbook] = useState<WorkbookState | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    api.newSession().then((id) => setThreadId(id));
-  }, []);
+  const current = sessions[activeSession] ?? { threadId: "", messages: [], workbook: null, pendingSql: null };
+  const threadId = current.threadId;
+  const messages = current.messages;
+  const workbook = current.workbook;
+  const pendingSql = current.pendingSql;
+
+  function updateCurrent(patch: Partial<SessionData>) {
+    setSessions((prev) => ({
+      ...prev,
+      [activeSession]: { ...prev[activeSession], ...patch },
+    }));
+  }
+
+  function setPendingSql(val: string | null) { updateCurrent({ pendingSql: val }); }
+  function setWorkbook(val: WorkbookState | null) { updateCurrent({ workbook: val }); }
+  function setMessages(updater: Message[] | ((prev: Message[]) => Message[])) {
+    setSessions((prev) => {
+      const cur = prev[activeSession];
+      const next = typeof updater === "function" ? updater(cur.messages) : updater;
+      return { ...prev, [activeSession]: { ...cur, messages: next } };
+    });
+  }
+
+  async function createSession() {
+    const id = await api.newSession();
+    const name = makeSessionName(sessions);
+    setSessions((prev) => ({ ...prev, [name]: { threadId: id, messages: [], workbook: null, pendingSql: null } }));
+    setActiveSession(name);
+  }
+
+  useEffect(() => { createSession(); }, []);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -103,8 +144,14 @@ export default function ChatPage({ subject, title, icon, starters }: Props) {
 
       {/* Sidebar */}
       <div style={{ width: 280, borderRight: "1px solid #1e293b", display: "flex", flexDirection: "column", flexShrink: 0 }}>
-        <div style={{ padding: "20px 16px", borderBottom: "1px solid #1e293b" }}>
+        <div style={{ padding: "16px", borderBottom: "1px solid #1e293b", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <h2 style={{ margin: 0, fontSize: 16, color: "#94a3b8" }}>📋 Workbook</h2>
+          <button
+            onClick={() => navigate("/")}
+            style={{ padding: "4px 10px", borderRadius: 6, border: "1px solid #334155", background: "transparent", color: "#64748b", fontSize: 12, cursor: "pointer" }}
+          >
+            ← Home
+          </button>
         </div>
         <div style={{ flex: 1, overflowY: "auto" }}>
           <WorkbookPanel state={workbook} onHint={handleHint} />
@@ -117,12 +164,45 @@ export default function ChatPage({ subject, title, icon, starters }: Props) {
         {/* Header */}
         <div style={{ padding: "16px 24px", borderBottom: "1px solid #1e293b", display: "flex", alignItems: "center", gap: 10 }}>
           <span style={{ fontSize: 24 }}>{icon}</span>
-          <div>
+          <div style={{ flex: 1 }}>
             <h1 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>{title}</h1>
             <p style={{ margin: 0, fontSize: 12, color: "#64748b" }}>
-              Thread: {threadId.slice(0, 8)}…
+              Thread: {threadId.slice(0, 8) || "…"}
             </p>
           </div>
+          <select
+            value={activeSession}
+            onChange={(e) => setActiveSession(e.target.value)}
+            style={{
+              padding: "6px 10px",
+              borderRadius: 8,
+              border: "1px solid #334155",
+              background: "#1e293b",
+              color: "#94a3b8",
+              fontSize: 13,
+              cursor: "pointer",
+            }}
+          >
+            {Object.keys(sessions).map((name) => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+          </select>
+          <button
+            onClick={createSession}
+            disabled={loading}
+            style={{
+              padding: "6px 14px",
+              borderRadius: 8,
+              border: "1px solid #334155",
+              background: "#1e293b",
+              color: "#94a3b8",
+              fontSize: 13,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            + New Session
+          </button>
         </div>
 
         {/* Messages */}

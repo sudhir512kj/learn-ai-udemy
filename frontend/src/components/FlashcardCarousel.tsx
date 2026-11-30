@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion, AnimatePresence, useMotionValue, useTransform } from "framer-motion";
 import type { FlashcardData } from "../types";
 import "./FlashcardCarousel.css";
 
@@ -14,112 +14,96 @@ export default function FlashcardCarousel({ data }: Props) {
   const { cards, topic } = data;
   const card = cards[index];
 
+  const dragX = useMotionValue(0);
+  const cardRotate = useTransform(dragX, [-150, 150], [-12, 12]);
+  const cardOpacity = useTransform(dragX, [-150, 0, 150], [0.5, 1, 0.5]);
+
   function goTo(i: number) {
+    if (i < 0 || i >= cards.length) return;
     setDirection(i > index ? 1 : -1);
-    setIndex(i);
     setFlipped(false);
+    setIndex(i);
+  }
+
+  function handleDragEnd(_: any, info: { offset: { x: number } }) {
+    if (info.offset.x < -60) goTo(index + 1);
+    else if (info.offset.x > 60) goTo(index - 1);
+    dragX.set(0);
   }
 
   return (
-    <div style={{ maxWidth: 520, width: "100%" }}>
-      {/* Header */}
-      <p style={{ color: "#94a3b8", fontSize: 13, marginBottom: 12 }}>
-        🗂️ Flashcards — <strong style={{ color: "white" }}>{topic}</strong>
+    <div className="flashcards-wrapper">
+      <p className="flashcards-topic">
+        🗂️ Flashcards — <strong>{topic}</strong>
       </p>
 
-      {/* Progress dots */}
-      <div style={{ display: "flex", gap: 6, marginBottom: 16 }}>
-        {cards.map((_, i) => (
-          <div
-            key={i}
-            onClick={() => goTo(i)}
-            style={{
-              flex: 1,
-              height: 4,
-              borderRadius: 2,
-              background: i === index ? "#3b82f6" : "#334155",
-              cursor: "pointer",
-              transition: "background 0.2s",
-            }}
-          />
-        ))}
-      </div>
+      {/* Stacked card area */}
+      <div className="flashcards-stack">
+        {/* Ghost cards (depth effect) */}
+        <div className="fc-ghost" />
+        <div className="fc-ghost" />
 
-      {/* Animated card slide + flip */}
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.div
-          key={index}
-          initial={{ x: direction * 60, opacity: 0 }}
-          animate={{ x: 0, opacity: 1 }}
-          exit={{ x: direction * -60, opacity: 0 }}
-          transition={{ duration: 0.25, ease: "easeInOut" }}
-        >
-          <div
+        {/* Active card with slide transition */}
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={index}
             className="fc-scene"
+            initial={{ x: direction * 80, opacity: 0, scale: 0.95 }}
+            animate={{ x: 0, opacity: 1, scale: 1 }}
+            exit={{ x: direction * -80, opacity: 0, scale: 0.95 }}
+            transition={{ duration: 0.28, ease: "easeInOut" }}
+            style={{ rotate: cardRotate, opacity: cardOpacity }}
+            drag="x"
+            dragConstraints={{ left: 0, right: 0 }}
+            dragElastic={0.15}
+            onDragEnd={handleDragEnd}
             onClick={() => setFlipped((f) => !f)}
           >
             <div className={`fc-card ${flipped ? "flipped" : ""}`}>
               {/* Front */}
               <div className="fc-face fc-front">
-                <p className="fc-label" style={{ color: "#93c5fd" }}>
-                  Card {index + 1} of {cards.length}
-                </p>
+                <p className="fc-counter">Card {index + 1} of {cards.length}</p>
                 <p className="fc-term">{card.term}</p>
-                <p className="fc-hint">click to flip ↩</p>
+                <p className="fc-hint">tap to flip · drag to navigate</p>
               </div>
 
               {/* Back */}
               <div className="fc-face fc-back">
                 <div>
-                  <p className="fc-label" style={{ color: "#86efac" }}>Definition</p>
+                  <p className="fc-def-label">Definition</p>
                   <p className="fc-definition">{card.definition}</p>
                 </div>
                 <div className="fc-example-block">
-                  <p className="fc-label" style={{ color: "#86efac" }}>Example</p>
+                  <p className="fc-def-label">Example</p>
                   <p className="fc-example">{card.example}</p>
                 </div>
               </div>
             </div>
-          </div>
-        </motion.div>
-      </AnimatePresence>
+          </motion.div>
+        </AnimatePresence>
+      </div>
 
-      {/* Navigation */}
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <button
-          onClick={() => goTo(index - 1)}
-          disabled={index === 0}
-          style={{
-            padding: "8px 20px",
-            borderRadius: 8,
-            border: "1px solid #334155",
-            background: index === 0 ? "#0f172a" : "#334155",
-            color: index === 0 ? "#475569" : "white",
-            cursor: index === 0 ? "not-allowed" : "pointer",
-            fontSize: 14,
-            transition: "background 0.2s",
-          }}
-        >
+      {/* Progress dots */}
+      <div className="fc-dots">
+        {cards.map((_, i) => (
+          <button
+            key={i}
+            className={`fc-dot ${i === index ? "active" : ""}`}
+            onClick={() => goTo(i)}
+          />
+        ))}
+      </div>
+
+      {/* Nav buttons */}
+      <div className="fc-nav">
+        <button onClick={() => goTo(index - 1)} disabled={index === 0}>
           ← Prev
         </button>
-
-        <div style={{ flex: 1, textAlign: "center", fontSize: 13, color: "#64748b" }}>
-          {index + 1} / {cards.length}
-        </div>
-
+        <span className="fc-nav-count">{index + 1} / {cards.length}</span>
         <button
+          className="fc-nav-next"
           onClick={() => goTo(index + 1)}
           disabled={index === cards.length - 1}
-          style={{
-            padding: "8px 20px",
-            borderRadius: 8,
-            border: "none",
-            background: index === cards.length - 1 ? "#0f172a" : "#3b82f6",
-            color: index === cards.length - 1 ? "#475569" : "white",
-            cursor: index === cards.length - 1 ? "not-allowed" : "pointer",
-            fontSize: 14,
-            transition: "background 0.2s",
-          }}
         >
           Next →
         </button>
