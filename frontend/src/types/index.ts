@@ -1,0 +1,39 @@
+export interface Message {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  timestamp: number;
+}
+
+export interface FlashcardData {
+  topic: string;
+  cards: { term: string; definition: string; example: string }[];
+}
+
+export interface WorkbookStep {
+  step: number;
+  query_type?: string;
+  type?: string;
+  problem: string;
+}
+
+export interface WorkbookState {
+  workbook: {
+    topic: string;
+    schema_sql?: string;
+    steps: WorkbookStep[];
+  } | null;
+  current_step: number;
+  hint_level: number;
+  attempts: number;
+  step_results: { correct: boolean; attempts: number; hints_used: number; score?: number }[];
+}
+
+export interface ChatResponse {
+  response: string;
+  pending_sql?: string | null;
+  workbook_advanced?: boolean;
+  workbook_complete?: boolean;
+}
+
+export type Subject = "dbms" | "networking";

@@ -14,6 +14,8 @@ langchain-community
 psycopg2-binary
 modal
 mcp
+fastapi
+uvicorn[standard]
 llama-index-core
 llama-index-postprocessor-flag-embedding-reranker
 llama-index-retrievers-bm25

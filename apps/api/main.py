@@ -1,0 +1,359 @@
+"""
+FastAPI backend for the Learn AI platform.
+
+Run:
+    uvicorn apps.api.main:app --reload --port 8000
+
+Endpoints:
+    POST /api/dbms/chat
+    POST /api/dbms/evaluate
+    POST /api/dbms/approve
+    POST /api/networking/chat
+    POST /api/networking/evaluate
+    GET  /api/session/{thread_id}
+    DELETE /api/session/{thread_id}
+"""
+
+import uuid
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+from dotenv import load_dotenv
+
+from apps.api import session_store
+from apps.api.agent_runner import invoke_dbms_agent, invoke_networking_agent, notify_dbms_approval
+from apps.api.evaluators import (
+    evaluate_student_sql,
+    analyze_query_plan,
+    track_dbms_progress,
+    evaluate_networking_answer,
+    track_networking_progress,
+)
+from apps.dbms_assistant.routing import is_sql_submission, is_hint_request as dbms_hint
+from apps.networking_assistant.routing import is_workbook_answer, is_hint_request as net_hint
+
+load_dotenv()
+
+app = FastAPI(title="Learn AI API", version="1.0.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://localhost:3000"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# ── Request / Response models ─────────────────────────────────────────────────
+
+class NewSessionResponse(BaseModel):
+    thread_id: str
+
+
+class ChatRequest(BaseModel):
+    thread_id: str
+    message: str
+
+
+class ChatResponse(BaseModel):
+    response: str
+    pending_sql: str | None = None
+    workbook_advanced: bool = False
+    workbook_complete: bool = False
+
+
+class EvalRequest(BaseModel):
+    thread_id: str
+    answer: str
+
+
+class ApproveRequest(BaseModel):
+    thread_id: str
+    approved: bool
+    sql: str
+
+
+# ── Session ───────────────────────────────────────────────────────────────────
+
+@app.post("/api/session", response_model=NewSessionResponse)
+def new_session():
+    thread_id = str(uuid.uuid4())
+    return {"thread_id": thread_id}
+
+
+@app.get("/api/session/{thread_id}")
+def get_session(thread_id: str):
+    return session_store.get_all(thread_id)
+
+
+@app.delete("/api/session/{thread_id}")
+def clear_session(thread_id: str):
+    session_store.clear(thread_id)
+    return {"ok": True}
+
+
+# ── DBMS ──────────────────────────────────────────────────────────────────────
+
+@app.post("/api/dbms/chat", response_model=ChatResponse)
+def dbms_chat(req: ChatRequest):
+    try:
+        # Patch session state keys so routing functions work
+        import streamlit as st
+        from apps.api.evaluators import _SessionProxy
+        original = st.session_state
+        st.session_state = _SessionProxy(req.thread_id)
+
+        hint = dbms_hint(req.message)
+        is_sql = is_sql_submission(req.message)
+
+        st.session_state = original
+
+        if hint:
+            state = session_store.get_all(req.thread_id)
+            workbook = state.get("active_workbook")
+            step_index = state.get("current_step", 0)
+            hint_level = state.get("hint_level", 0)
+            if workbook and step_index < len(workbook["steps"]):
+                hints = workbook["steps"][step_index].get("hints", [])
+                if hint_level < len(hints):
+                    session_store.set(req.thread_id, "hint_level", hint_level + 1)
+                    return ChatResponse(response=f"💡 **Hint {hint_level + 1}:** {hints[hint_level]}")
+            return ChatResponse(response="You've used all available hints. Give it one more try!")
+
+        response, pending_sql = invoke_dbms_agent(req.thread_id, req.message)
+        return ChatResponse(response=response, pending_sql=pending_sql)
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/dbms/evaluate", response_model=ChatResponse)
+def dbms_evaluate(req: EvalRequest):
+    try:
+        state = session_store.get_all(req.thread_id)
+        step_index = state.get("current_step", 0)
+        attempts = state.get("attempts", 0) + 1
+        session_store.set(req.thread_id, "attempts", attempts)
+
+        eval_result = evaluate_student_sql(req.thread_id, req.answer)
+
+        import json
+        agent_message = (
+            f"The student submitted this SQL for Step {step_index + 1}:\n```sql\n{req.answer}\n```\n\n"
+            f"Evaluation result:\n```json\n{json.dumps(eval_result)}\n```\n\n"
+            f"Give the student clear feedback. "
+            f"If correct, congratulate them and show the expected_sql. "
+            f"If incorrect, encourage them without revealing the solution."
+        )
+
+        workbook_advanced = False
+        workbook_complete = False
+
+        if eval_result.get("status") == "correct":
+            results = state.get("step_results", [])
+            results.append({
+                "correct": True,
+                "attempts": attempts,
+                "hints_used": state.get("hint_level", 0),
+            })
+            workbook = state.get("active_workbook", {})
+            total_steps = len(workbook.get("steps", []))
+            new_step = step_index + 1
+            session_store.update(req.thread_id, {
+                "step_results": results,
+                "current_step": new_step,
+                "hint_level": 0,
+                "attempts": 0,
+            })
+            workbook_advanced = True
+            workbook_complete = new_step >= total_steps
+
+            plan = analyze_query_plan(req.thread_id, req.answer)
+            if plan.get("status") == "ok":
+                agent_message += f"\n\nQuery plan interpretation: {plan['interpretation']}"
+
+        elif eval_result.get("status") == "error":
+            agent_message = (
+                f"The student submitted SQL that produced an error: {eval_result['error']}\n\n"
+                f"Use diagnose_sql_error to explain it clearly."
+            )
+
+        response, pending_sql = invoke_dbms_agent(req.thread_id, agent_message)
+
+        if workbook_complete:
+            progress = track_dbms_progress(req.thread_id)
+            if progress.get("status") == "ok":
+                response += f"\n\n---\n🧠 **Learning Insights:** {progress['summary']}"
+
+        return ChatResponse(
+            response=response,
+            pending_sql=pending_sql,
+            workbook_advanced=workbook_advanced,
+            workbook_complete=workbook_complete,
+        )
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/dbms/approve")
+def dbms_approve(req: ApproveRequest):
+    try:
+        import psycopg2
+        from apps.dbms_assistant.config import PG_CONFIG
+
+        if req.approved:
+            try:
+                conn = psycopg2.connect(**PG_CONFIG)
+                conn.autocommit = True
+                cur = conn.cursor()
+                cur.execute(req.sql)
+                affected = cur.rowcount
+                conn.close()
+                result_msg = f"✅ Executed successfully. Rows affected: {affected}"
+            except Exception as e:
+                result_msg = f"❌ Execution failed: {e}"
+        else:
+            result_msg = "🚫 SQL execution rejected by user."
+
+        session_store.delete(req.thread_id, "pending_sql_approval")
+        notify_dbms_approval(req.thread_id, f"User decision: {result_msg}")
+        return {"ok": True, "message": result_msg}
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/dbms/workbook/{thread_id}")
+def get_dbms_workbook(thread_id: str):
+    state = session_store.get_all(thread_id)
+    workbook = state.get("active_workbook")
+    if not workbook:
+        return {"workbook": None}
+
+    # Strip expected_sql and hints before sending to client
+    safe_steps = [
+        {k: v for k, v in step.items() if k not in ("expected_sql", "hints")}
+        for step in workbook.get("steps", [])
+    ]
+    return {
+        "workbook": {
+            "topic": workbook.get("topic"),
+            "schema_sql": workbook.get("schema_sql"),
+            "steps": safe_steps,
+        },
+        "current_step": state.get("current_step", 0),
+        "hint_level": state.get("hint_level", 0),
+        "attempts": state.get("attempts", 0),
+        "step_results": state.get("step_results", []),
+    }
+
+
+# ── Networking ────────────────────────────────────────────────────────────────
+
+@app.post("/api/networking/chat", response_model=ChatResponse)
+def networking_chat(req: ChatRequest):
+    try:
+        import streamlit as st
+        from apps.api.evaluators import _SessionProxy
+        original = st.session_state
+        st.session_state = _SessionProxy(req.thread_id)
+        hint = net_hint(req.message)
+        st.session_state = original
+
+        if hint:
+            state = session_store.get_all(req.thread_id)
+            workbook = state.get("net_active_workbook")
+            step_index = state.get("net_current_step", 0)
+            hint_level = state.get("net_hint_level", 0)
+            if workbook and step_index < len(workbook["steps"]):
+                hints = workbook["steps"][step_index].get("hints", [])
+                if hint_level < len(hints):
+                    session_store.set(req.thread_id, "net_hint_level", hint_level + 1)
+                    return ChatResponse(response=f"💡 **Hint {hint_level + 1}:** {hints[hint_level]}")
+            return ChatResponse(response="You've used all available hints. Give it one more try!")
+
+        response, _ = invoke_networking_agent(req.thread_id, req.message)
+        return ChatResponse(response=response)
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/networking/evaluate", response_model=ChatResponse)
+def networking_evaluate(req: EvalRequest):
+    try:
+        state = session_store.get_all(req.thread_id)
+        step_index = state.get("net_current_step", 0)
+        attempts = state.get("net_attempts", 0) + 1
+        session_store.set(req.thread_id, "net_attempts", attempts)
+
+        eval_result = evaluate_networking_answer(req.thread_id, req.answer)
+
+        import json
+        agent_message = (
+            f"The student submitted this answer for Step {step_index + 1}:\n\n{req.answer}\n\n"
+            f"Evaluation result:\n```json\n{json.dumps(eval_result)}\n```\n\n"
+            f"Give the student clear feedback. "
+            f"If correct, congratulate them and reveal the expected_answer. "
+            f"If incorrect, encourage them without giving away the full answer."
+        )
+
+        workbook_advanced = False
+        workbook_complete = False
+
+        if eval_result.get("status") == "correct":
+            results = state.get("net_step_results", [])
+            results.append({
+                "correct": True,
+                "score": eval_result.get("score", 100),
+                "attempts": attempts,
+                "hints_used": state.get("net_hint_level", 0),
+            })
+            workbook = state.get("net_active_workbook", {})
+            total_steps = len(workbook.get("steps", []))
+            new_step = step_index + 1
+            session_store.update(req.thread_id, {
+                "net_step_results": results,
+                "net_current_step": new_step,
+                "net_hint_level": 0,
+                "net_attempts": 0,
+            })
+            workbook_advanced = True
+            workbook_complete = new_step >= total_steps
+
+        response, _ = invoke_networking_agent(req.thread_id, agent_message)
+
+        if workbook_complete:
+            progress = track_networking_progress(req.thread_id)
+            if progress.get("status") == "ok":
+                response += f"\n\n---\n🧠 **Learning Insights:** {progress['summary']}"
+
+        return ChatResponse(
+            response=response,
+            workbook_advanced=workbook_advanced,
+            workbook_complete=workbook_complete,
+        )
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/networking/workbook/{thread_id}")
+def get_networking_workbook(thread_id: str):
+    state = session_store.get_all(thread_id)
+    workbook = state.get("net_active_workbook")
+    if not workbook:
+        return {"workbook": None}
+
+    safe_steps = [
+        {k: v for k, v in step.items() if k not in ("expected_answer", "hints", "key_points")}
+        for step in workbook.get("steps", [])
+    ]
+    return {
+        "workbook": {"topic": workbook.get("topic"), "steps": safe_steps},
+        "current_step": state.get("net_current_step", 0),
+        "hint_level": state.get("net_hint_level", 0),
+        "attempts": state.get("net_attempts", 0),
+        "step_results": state.get("net_step_results", []),
+    }
