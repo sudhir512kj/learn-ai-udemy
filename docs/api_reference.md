@@ -34,6 +34,30 @@ Only decorate tools that are pure compute with no `st.session_state` access. Too
 
 ---
 
+## `apps/shared/rag_tools.py`
+
+### `make_search_tool(name, description, vector_store_dir)`
+```python
+def make_search_tool(name: str, description: str, vector_store_dir: str) -> tool
+```
+Factory that returns a LangChain `@tool` implementing the full hybrid RAG pipeline.
+
+**Pipeline**: `_hybrid_retrieve` → `_rerank` → `_replace_with_window`
+
+#### `_hybrid_retrieve(query, vector_store_dir, candidate_k=10)`
+Fetches candidates from dense (Chroma `similarity_search`) and BM25 (`BM25Retriever`) retrievers, merges via reciprocal rank fusion.
+
+#### `_rerank(query, docs, top_n=4)`
+Cross-encoder reranker using `cross-encoder/ms-marco-MiniLM-L-2-v2` via LlamaIndex `SentenceTransformerRerank`. Converts LangChain `Document` objects to LlamaIndex `NodeWithScore`, reranks, converts back.
+
+#### `_replace_with_window(docs)`
+Replaces bare sentence content with its surrounding 3-sentence window if the `window` metadata key is present (set by `SentenceWindowNodeParser` during ingestion).
+
+#### `_reciprocal_rank_fusion(dense_docs, bm25_docs, k=60)`
+Merges two ranked lists using RRF scores: `score = Σ 1/(k + rank)`. Deduplicates by `page_content`.
+
+---
+
 ## `apps/shared/study_tools.py`
 
 Subject-agnostic tools registered in both agents.
@@ -67,6 +91,17 @@ def generate_flashcards(topic: str) -> str
 Generates 5 flashcard pairs (term → definition + example), progressively more nuanced.
 
 **LLM config**: `temperature=0.5`
+
+**Returns** a JSON string:
+```json
+{"topic": "...", "cards": [{"term": "...", "definition": "...", "example": "..."}]}
+```
+
+Includes a `_parse_plain_text_flashcards()` fallback parser that handles two layouts the LLM commonly produces when it ignores JSON instructions:
+- **Layout A**: term + `Definition:` + `Example:` in the same block
+- **Layout B**: term alone in one block, `Definition:` + `Example:` in the next block (peeks ahead)
+
+Strips markdown code fences and extracts embedded JSON from prose before falling back to the plain-text parser.
 
 ---
 
@@ -121,7 +156,7 @@ Multi-line string injected as the agent's system prompt. Contains tool inventory
 @tool
 def search_dbms_knowledge(query: str) -> str
 ```
-Retrieves relevant chunks from the DBMS Chroma vector store using MMR search (k=4, lambda_mult=0.7).
+Retrieves relevant chunks from the DBMS Chroma vector store using the hybrid RAG pipeline: BM25+dense → RRF → cross-encoder rerank → sentence window replacement.
 
 **Returns** formatted string with chunks separated by `---`. Each chunk includes page number and type metadata. Returns `"No relevant content found in the course material."` if empty.
 
@@ -348,7 +383,7 @@ Lists all 5 networking tools with behavioral guidelines.
 @tool
 def search_networking_knowledge(query: str) -> str
 ```
-Retrieves relevant chunks from the networking Chroma vector store using MMR search (k=4, lambda_mult=0.7).
+Retrieves relevant chunks from the networking Chroma vector store using the hybrid RAG pipeline (BM25+dense → RRF → cross-encoder rerank → sentence window replacement). Vector store built from the [SystemsApproach/book](https://github.com/SystemsApproach/book) GitHub repo via `process_github_repo.py`.
 
 ---
 
@@ -456,7 +491,49 @@ All modules use `import apps.shared.llm as _llm`. Always patch at the shared mod
 |---|---|
 | LLM in any tool or evaluator | `apps.shared.llm.get_llm` |
 | `psycopg2.connect` in DBMS evaluator | `apps.dbms_assistant.evaluator.psycopg2.connect` |
-| Chroma retriever in DBMS tools | `apps.dbms_assistant.tools.load_retriever` |
-| Chroma retriever in networking tools | `apps.networking_assistant.tools.load_retriever` |
+| Hybrid retrieval in any search tool | `apps.shared.rag_tools._hybrid_retrieve` |
+| Cross-encoder reranker | `apps.shared.rag_tools._rerank` |
 | `build_agent` in DBMS agent | `apps.dbms_assistant.agent.build_agent` |
 | `build_agent` in networking agent | `apps.networking_assistant.agent.build_agent` |
+
+---
+
+## `apps/api/` — FastAPI Layer
+
+### `apps/api/session_store.py`
+
+Thread-safe in-memory store replacing `st.session_state` for the FastAPI layer.
+
+```python
+def get(thread_id: str, key: str, default=None)
+def set(thread_id: str, key: str, value)
+def get_all(thread_id: str) -> dict
+def update(thread_id: str, data: dict)
+def delete(thread_id: str, key: str)
+def clear(thread_id: str)
+```
+
+### `apps/api/evaluators.py`
+
+`_SessionProxy` patches `st.session_state` per-thread before calling existing evaluator functions, restores after. Wrappers: `evaluate_student_sql`, `evaluate_networking_answer`, `track_dbms_progress`, `track_networking_progress`, `analyze_query_plan`.
+
+### `apps/api/agent_runner.py`
+
+Same proxy pattern. Functions: `invoke_dbms_agent`, `invoke_networking_agent`, `notify_dbms_approval`.
+
+### `apps/api/main.py` — Endpoints
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/api/session` | Create new thread_id |
+| GET | `/api/session/{thread_id}` | Get all session state |
+| DELETE | `/api/session/{thread_id}` | Clear session |
+| POST | `/api/dbms/chat` | DBMS agent chat |
+| POST | `/api/dbms/evaluate` | Evaluate student SQL |
+| POST | `/api/dbms/approve` | Approve/reject pending SQL |
+| GET | `/api/dbms/workbook/{thread_id}` | Get workbook state (strips secrets) |
+| POST | `/api/networking/chat` | Networking agent chat |
+| POST | `/api/networking/evaluate` | Evaluate networking answer |
+| GET | `/api/networking/workbook/{thread_id}` | Get workbook state (strips secrets) |
+
+CORS allows `localhost:5173` and `localhost:3000` for local development.

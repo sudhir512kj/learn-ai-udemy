@@ -126,8 +126,9 @@ Streamlit entry point. Owns the full UI rendering loop: sidebar workbook panel, 
 | Vector Store | Chroma, persisted at `data/dbms/` |
 | Source Document | `data/dbms/DATABASE_MANAGEMENT_SYSTEMS.pdf` |
 | Embedding Model | `text-embedding-3-small` (OpenAI) |
-| Retrieval Strategy | MMR (Maximal Marginal Relevance), k=4, lambda=0.7 |
-| Chunk Types | `theory`, `code`, `image` (with GPT-generated descriptions) |
+| Retrieval Strategy | Hybrid BM25+dense → RRF → cross-encoder rerank → sentence window |
+| Chunk Types | `theory`, `code`, `image` (with LLM-generated descriptions) |
+| Chunking | `SentenceWindowNodeParser(window_size=3)` for theory chunks |
 
 The vector store is built once using `pipeline/process_document.py`. The agent queries it via `search_dbms_knowledge` for all conceptual DBMS questions. MMR is used over standard similarity search to reduce redundant chunks in results.
 
@@ -407,13 +408,13 @@ source venv/bin/activate
 pytest tests/ -v
 ```
 
-- 47 tests across 9 test classes
-- Zero API cost — all OpenAI, Chroma, and PostgreSQL calls are mocked
+- 61 tests across 15 test classes
+- Zero API cost — all Bedrock/OpenAI, Chroma, and PostgreSQL calls are mocked
 - Streamlit is stubbed via `tests/conftest.py` — no running server needed
 
 | Class | What it covers |
 |---|---|
-| `TestSearchDbmsKnowledge` | RAG retrieval, empty results, multi-doc formatting |
+| `TestSearchDbmsKnowledge` | Hybrid RAG retrieval, empty results, multi-doc formatting |
 | `TestExplainSql` | LLM call, prompt content |
 | `TestGenerateQuiz` | Quiz content, topic in prompt |
 | `TestCreateWorkbook` | Solution hiding, session state, JSON parsing, fence stripping |
@@ -422,6 +423,12 @@ pytest tests/ -v
 | `TestIsSqlSubmission` | SQL keyword detection, workbook state checks |
 | `TestIsHintRequest` | Hint phrase detection |
 | `TestInvokeAgent` | Last AI message extraction, tool call skipping |
+| `TestGenerateFlashcards` | JSON output, plain-text fallback parser |
+| `TestCompareSqlApproaches` | Alternatives, SQL in prompt |
+| `TestDiagnoseSqlError` | Diagnosis, error+SQL in prompt |
+| `TestGenerateSchemaDiagram` | Diagram output |
+| `TestQueryPostgres` | Mutating redirect, no rows, formatted table, connection error |
+| `TestSharedInvokeAgent` | PENDING_APPROVAL sentinel, update_state |
 
 ---
 

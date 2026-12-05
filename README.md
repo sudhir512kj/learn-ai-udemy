@@ -1,6 +1,6 @@
 # Learn AI — Multi-Agent Learning Platform
 
-An AI-powered learning platform for technical subjects. Built with LangGraph, RAG over course PDFs, AWS Bedrock (Claude 3.5 Haiku), and a live PostgreSQL evaluation engine. Students can ask conceptual questions, get SQL/networking concepts explained, take quizzes, work through multi-step workbooks, and receive personalized feedback — all from a Streamlit multi-page interface.
+An AI-powered learning platform for technical subjects. Built with LangGraph, RAG over course PDFs, AWS Bedrock (Claude 3.5 Haiku), and a live PostgreSQL evaluation engine. Students can ask conceptual questions, get SQL/networking concepts explained, take quizzes, work through multi-step workbooks, and receive personalized feedback — all from a React+TypeScript frontend backed by a FastAPI API layer, with a legacy Streamlit multi-page interface also available.
 
 ---
 
@@ -12,6 +12,7 @@ An AI-powered learning platform for technical subjects. Built with LangGraph, RA
 - [Agent Tools](#agent-tools)
 - [Workbook System](#workbook-system)
 - [SQL Evaluation Engine](#sql-evaluation-engine)
+- [RAG Pipeline](#rag-pipeline)
 - [Modal Sandbox](#modal-sandbox)
 - [Setup](#setup)
 - [Running the Apps](#running-the-apps)
@@ -37,11 +38,27 @@ An AI-powered learning platform for technical subjects. Built with LangGraph, RA
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
-│                     Streamlit Multi-Page App                     │
+│              React + TypeScript Frontend (Vite)                  │
 │                                                                  │
-│   apps/home.py              Landing page — subject selector      │
-│   apps/pages/1_DBMS_Assistant.py                                 │
-│   apps/pages/2_Networking_Assistant.py                           │
+│   pages/Home.tsx              Subject selector                   │
+│   pages/ChatPage.tsx          Chat UI, multi-session dropdown    │
+│   components/FlashcardCarousel.tsx  Stacked card + 3D flip       │
+│   components/WorkbookPanel.tsx      Step progress sidebar        │
+│   components/SqlApprovalBanner.tsx  Human-in-the-loop UI         │
+│   api/client.ts               Typed fetch wrappers               │
+└──────────────────────────────┬───────────────────────────────────┘
+                               │ HTTP (localhost:8000)
+                               ▼
+┌──────────────────────────────────────────────────────────────────┐
+│                    FastAPI Backend (apps/api/)                   │
+│                                                                  │
+│   main.py          POST /api/dbms/chat, /api/dbms/evaluate       │
+│                    POST /api/networking/chat, /evaluate          │
+│                    POST /api/session, /api/dbms/approve          │
+│                    GET  /api/dbms/workbook/{id}                  │
+│   agent_runner.py  _SessionProxy patches st.session_state        │
+│   evaluators.py    Wrappers for evaluate_student_sql etc.        │
+│   session_store.py Thread-safe in-memory session store           │
 └──────────────────────────────┬───────────────────────────────────┘
                                │
              ┌─────────────────┴──────────────────┐
@@ -60,8 +77,8 @@ An AI-powered learning platform for technical subjects. Built with LangGraph, RA
 │                                                                  │
 │  agent_builder.py   build_agent(system_prompt, tools)            │
 │  llm.py             get_llm(temperature) — Bedrock / OpenAI      │
-│  rag_tools.py       make_search_tool(name, description, dir)     │
-│  study_tools.py     generate_quiz, generate_flashcards           │
+│  rag_tools.py       make_search_tool() — hybrid BM25+dense RAG   │
+│  study_tools.py     generate_quiz, generate_flashcards (JSON)    │
 │  sandbox.py         @sandboxed decorator — Modal isolation       │
 └──────────────────────────────────────────────────────────────────┘
            │
@@ -71,7 +88,7 @@ An AI-powered learning platform for technical subjects. Built with LangGraph, RA
 │             (MemorySaver — per thread_id)                        │
 │                                                                  │
 │  DBMS Tools:                                                     │
-│  ├── search_dbms_knowledge    ──► Chroma Vector Store (RAG)      │
+│  ├── search_dbms_knowledge    ──► Hybrid RAG (BM25+dense+rerank) │
 │  ├── explain_sql              ──► Bedrock [sandboxed]            │
 │  ├── compare_sql_approaches   ──► Bedrock [sandboxed]            │
 │  ├── diagnose_sql_error       ──► Bedrock [sandboxed]            │
@@ -81,13 +98,13 @@ An AI-powered learning platform for technical subjects. Built with LangGraph, RA
 │  └── execute_postgres         ──► Human-in-the-loop approval     │
 │                                                                  │
 │  Networking Tools:                                               │
-│  ├── search_networking_knowledge ──► Chroma Vector Store (RAG)   │
+│  ├── search_networking_knowledge ──► Hybrid RAG (BM25+dense)     │
 │  ├── simulate_subnet_calculation ──► Pure Python [sandboxed]     │
 │  └── create_networking_workbook  ──► Bedrock (in-process)        │
 │                                                                  │
 │  Shared Tools (both agents):                                     │
 │  ├── generate_quiz            ──► Bedrock [sandboxed]            │
-│  └── generate_flashcards      ──► Bedrock [sandboxed]            │
+│  └── generate_flashcards      ──► Bedrock [sandboxed] → JSON     │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
@@ -101,16 +118,22 @@ learn-ai-udemy/
 │   ├── shared/
 │   │   ├── agent_builder.py   # build_agent(system_prompt, tools) — LangGraph ReAct
 │   │   ├── llm.py             # get_llm(temperature) — Bedrock/OpenAI factory
-│   │   ├── rag_tools.py       # make_search_tool() — Chroma MMR retriever factory
-│   │   ├── study_tools.py     # generate_quiz, generate_flashcards
+│   │   ├── rag_tools.py       # make_search_tool() — hybrid BM25+dense+rerank pipeline
+│   │   ├── study_tools.py     # generate_quiz, generate_flashcards (returns JSON)
+│   │   ├── flashcard_ui.py    # Streamlit flashcard renderer (legacy)
 │   │   └── sandbox.py         # @sandboxed decorator — Modal isolation (USE_MODAL=false default)
+│   ├── api/
+│   │   ├── main.py            # FastAPI app — all REST endpoints
+│   │   ├── agent_runner.py    # invoke_dbms_agent, invoke_networking_agent
+│   │   ├── evaluators.py      # _SessionProxy + evaluator wrappers
+│   │   └── session_store.py   # Thread-safe in-memory session store
 │   ├── dbms_assistant/
 │   │   ├── config.py          # PG_CONFIG, VECTOR_STORE_DIR, SYSTEM_PROMPT
 │   │   ├── tools.py           # DBMS-specific @tool functions (8 tools)
 │   │   ├── evaluator.py       # evaluate_student_sql, analyze_query_plan, track_learning_progress
 │   │   ├── routing.py         # is_sql_submission, is_hint_request
 │   │   ├── agent.py           # build_agent wrapper, invoke_agent
-│   │   └── ui.py              # Streamlit UI — DBMS entry point
+│   │   └── ui.py              # Streamlit UI — DBMS entry point (legacy)
 │   ├── networking_assistant/
 │   │   ├── config.py          # VECTOR_STORE_DIR, SYSTEM_PROMPT
 │   │   ├── tools.py           # Networking-specific @tool functions (3 tools)
@@ -122,14 +145,30 @@ learn-ai-udemy/
 │   ├── pages/
 │   │   ├── 1_DBMS_Assistant.py
 │   │   └── 2_Networking_Assistant.py
-│   └── home.py                # Landing page
+│   └── home.py                # Streamlit landing page (legacy)
+├── frontend/                  # React + TypeScript frontend (Vite)
+│   ├── src/
+│   │   ├── api/client.ts      # Typed fetch wrappers for all FastAPI endpoints
+│   │   ├── components/
+│   │   │   ├── ChatMessage.tsx          # Markdown + flashcard extraction
+│   │   │   ├── FlashcardCarousel.tsx    # Stacked cards, drag-to-swipe, 3D flip
+│   │   │   ├── FlashcardCarousel.css    # 3D CSS (backface-visibility, preserve-3d)
+│   │   │   ├── WorkbookPanel.tsx        # Step progress sidebar
+│   │   │   └── SqlApprovalBanner.tsx    # Human-in-the-loop approve/reject
+│   │   ├── pages/
+│   │   │   ├── Home.tsx       # Subject selector landing page
+│   │   │   └── ChatPage.tsx   # Full chat UI with multi-session support
+│   │   └── types/index.ts     # Shared TypeScript interfaces
+│   ├── package.json
+│   └── vite.config.ts
 ├── pipeline/
-│   ├── process_document.py    # PDF → Chroma vector store builder
+│   ├── process_document.py    # PDF → Chroma vector store (SentenceWindowNodeParser)
+│   ├── process_github_repo.py # GitHub repo → Chroma vector store
 │   └── build_vector_stores.sh # Shell script — builds all vector stores
 ├── data/
 │   ├── dbms/
 │   │   └── DATABASE_MANAGEMENT_SYSTEMS.pdf
-│   ├── networking/
+│   ├── networking/            # Built from GitHub repo (SystemsApproach/book)
 │   └── intro-to-ai/
 │       └── Intro_to_AI_transcript.pdf
 ├── docs/
@@ -139,12 +178,13 @@ learn-ai-udemy/
 │   ├── deployment.md
 │   ├── security.md
 │   └── dbms_agent.md
-├── notebooks/
 ├── tests/
 │   ├── conftest.py            # Streamlit stub, session state reset, modal/boto3 stubs
 │   ├── test_dbms_agent.py     # 61 tests — DBMS agent
-│   └── test_networking_agent.py # 43 tests — Networking agent
+│   ├── test_networking_agent.py # 43 tests — Networking agent
+│   └── test_mcp_server.py     # 37 tests — MCP server
 ├── .env                       # LLM_PROVIDER, AWS_DEFAULT_REGION, USE_MODAL (never committed)
+├── .flake8                    # max-line-length = 120
 ├── .gitignore
 ├── conftest.py                # Root conftest — adds project root to sys.path
 ├── pytest.ini
@@ -157,7 +197,7 @@ learn-ai-udemy/
 
 | Feature | Agent | Description |
 |---|---|---|
-| RAG Q&A | Both | Answers questions from course PDFs using MMR retrieval over Chroma |
+| RAG Q&A | Both | Hybrid BM25+dense retrieval with cross-encoder reranking over Chroma |
 | SQL Explainer | DBMS | Breaks down any SQL query clause by clause |
 | Quiz Generator | Both | 3-question MCQ on any topic, progressively harder |
 | SQL Workbook | DBMS | Multi-step SELECT + DML problems with hidden solutions |
@@ -170,13 +210,14 @@ learn-ai-udemy/
 | Subnet Calculator | Networking | Pure Python CIDR calculation — network, broadcast, hosts, subnet splitting |
 | Alternative Approaches | DBMS | Shows subquery vs JOIN vs CTE alternatives after a correct answer |
 | Schema Diagram | DBMS | Text-based ERD from CREATE TABLE SQL |
-| Flashcards | Both | 5 term→definition cards for any topic |
+| Flashcards | Both | 5 term→definition cards with stacked-card carousel, drag-to-swipe, 3D flip |
 | Learning Progress | Both | Personalized summary of mastered concepts and weak areas at workbook completion |
 | Conversation Memory | Both | LangGraph MemorySaver maintains context per session thread |
-| Multi-Session | Both | Multiple independent named sessions per browser tab |
+| Multi-Session | Both | Multiple independent named sessions per browser tab with dropdown switcher |
 | Live DB Queries | DBMS | Agent can query real Postgres schema and data via `query_postgres` |
 | Human-in-the-Loop | DBMS | Mutating SQL requires user approval before execution |
 | Modal Sandbox | Both | Pure-compute tools run in isolated ephemeral containers (opt-in via `USE_MODAL=true`) |
+| React Frontend | Both | Full React+TypeScript UI served from Vite, backed by FastAPI |
 
 ---
 
@@ -184,20 +225,18 @@ learn-ai-udemy/
 
 ### Shared Tools (`apps/shared/study_tools.py`)
 
-These are registered in both agents.
-
 #### `generate_quiz(topic)`
 Generates a 3-question MCQ on any topic. Questions are progressively harder with answers and explanations. Decorated with `@sandboxed`.
 
 #### `generate_flashcards(topic)`
-Generates 5 flashcard pairs (term → definition + example) for any topic, progressively more nuanced. Decorated with `@sandboxed`.
+Generates 5 flashcard pairs (term → definition + example). Returns a JSON string `{topic, cards:[{term,definition,example}]}`. Includes a plain-text fallback parser for when the LLM ignores JSON instructions. Decorated with `@sandboxed`.
 
 ---
 
 ### DBMS Tools (`apps/dbms_assistant/tools.py`)
 
 #### `search_dbms_knowledge(query)`
-Retrieves relevant chunks from the DBMS Chroma vector store using MMR search (k=4, lambda=0.7).
+Retrieves relevant chunks from the DBMS Chroma vector store using the hybrid RAG pipeline: BM25+dense retrieval → reciprocal rank fusion → cross-encoder reranking → sentence window replacement.
 
 #### `explain_sql(sql_query)`
 Breaks down a SQL query clause by clause. Decorated with `@sandboxed`.
@@ -212,7 +251,7 @@ Translates a raw Postgres error into a beginner-friendly explanation with a dire
 Produces a text-based ERD from CREATE TABLE SQL. Decorated with `@sandboxed`.
 
 #### `create_workbook(topic)`
-Generates a multi-step SQL workbook. Stores full workbook (including `expected_sql` and `hints`) in `st.session_state` — only problem statements returned to the agent. Runs in-process (accesses session state).
+Generates a multi-step SQL workbook. Stores full workbook (including `expected_sql` and `hints`) in `st.session_state` — only problem statements returned to the agent. Runs in-process.
 
 #### `query_postgres(sql)`
 Runs a read-only SELECT or introspection query against the connected PostgreSQL database. Runs in-process.
@@ -225,22 +264,13 @@ Requests human approval to run a mutating SQL statement. Returns a sentinel stri
 ### Networking Tools (`apps/networking_assistant/tools.py`)
 
 #### `search_networking_knowledge(query)`
-Retrieves relevant chunks from the networking Chroma vector store using MMR search.
+Retrieves relevant chunks from the networking Chroma vector store using the hybrid RAG pipeline.
 
 #### `simulate_subnet_calculation(cidr)`
 Pure Python CIDR calculation using the `ipaddress` module. Handles subnet splitting. Decorated with `@sandboxed`.
 
 #### `create_networking_workbook(topic)`
-Generates a multi-step networking workbook (analysis/calculation/design steps). Stores full workbook in `net_*` session state keys. Runs in-process.
-
----
-
-### UI-Layer Functions (not agent tools)
-
-These live in `evaluator.py` and are called directly from `ui.py` to avoid the LangGraph ToolMessage history mismatch.
-
-#### DBMS: `evaluate_student_sql`, `analyze_query_plan`, `track_learning_progress`
-#### Networking: `evaluate_networking_answer` (LLM-as-judge, score ≥80 = correct), `track_learning_progress`
+Generates a multi-step networking workbook. Stores full workbook in `net_*` session state keys. Runs in-process.
 
 ---
 
@@ -318,13 +348,23 @@ All queries run inside a single transaction that is **always rolled back** — n
 
 ---
 
+## RAG Pipeline
+
+Three improvements over the baseline LangChain+Chroma+MMR stack:
+
+1. **Hybrid retrieval** — BM25 (keyword) + dense (embedding) results merged via reciprocal rank fusion
+2. **Cross-encoder reranker** — `cross-encoder/ms-marco-MiniLM-L-2-v2` rescores top-10 candidates, returns top-4
+3. **Sentence window chunking** — `SentenceWindowNodeParser(window_size=3)` in the pipeline; at query time, bare sentence chunks are replaced with their surrounding 3-sentence window for richer context
+
+---
+
 ## Modal Sandbox
 
 `apps/shared/sandbox.py` provides a `@sandboxed` decorator that runs eligible tools in isolated Modal containers.
 
-**Default behaviour (`USE_MODAL=false`)**: the decorator is a passthrough — zero overhead, zero Modal dependency, fully backward compatible.
+**Default behaviour (`USE_MODAL=false`)**: the decorator is a passthrough — zero overhead, zero Modal dependency.
 
-**When enabled (`USE_MODAL=true`)**: each decorated tool call spins up an ephemeral Modal container, executes, and is destroyed. No shared state between executions.
+**When enabled (`USE_MODAL=true`)**: each decorated tool call spins up an ephemeral Modal container, executes, and is destroyed.
 
 ### Tools decorated with `@sandboxed`
 
@@ -344,14 +384,10 @@ All queries run inside a single transaction that is **always rolled back** — n
 ### Enabling Modal
 
 ```bash
-# 1. Authenticate
 modal token new
-
-# 2. Create secrets in Modal dashboard
 modal secret create openai-secret OPENAI_API_KEY=sk-...
 modal secret create aws-bedrock-secret AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...
-
-# 3. Flip the flag in .env
+# .env
 USE_MODAL=true
 ```
 
@@ -361,83 +397,65 @@ USE_MODAL=true
 
 **Prerequisites:**
 - Python 3.11+
+- Node.js 18+ (for React frontend)
 - [Postgres.app](https://postgresapp.com/) (macOS) or any PostgreSQL 14+ instance
 - AWS account with Bedrock model access enabled (Claude 3.5 Haiku) — or OpenAI API key
 
-**1. Clone the repo**
+**1. Clone and set up Python environment**
 ```bash
 git clone git@github.com:sudhir512kj/learn-ai-udemy.git
 cd learn-ai-udemy
-```
-
-**2. Create and activate virtual environment**
-```bash
 python -m venv venv
 source venv/bin/activate
-```
-
-**3. Install dependencies**
-```bash
 pip install -r requirements.txt
 ```
 
-**4. Set environment variables**
+**2. Set environment variables**
 ```bash
 cp .env.example .env
 ```
 
 Edit `.env`:
 ```bash
-# LLM provider — bedrock (default) or openai
 LLM_PROVIDER=bedrock
 AWS_DEFAULT_REGION=us-east-1
-
-# Only needed if LLM_PROVIDER=openai
-# OPENAI_API_KEY=sk-...
-
-# Modal sandbox — false (default, in-process) or true (isolated containers)
 USE_MODAL=false
 ```
 
-AWS credentials come from `~/.aws/credentials` or instance role — never in `.env`.
+**3. Configure PostgreSQL** (DBMS agent only)
 
-**5. Enable Bedrock model access**
+Update `PG_CONFIG` in `apps/dbms_assistant/config.py`.
 
-AWS Console → Bedrock → Model access → enable `Claude 3.5 Haiku` in your region.
-
-**6. Configure PostgreSQL** (DBMS agent only)
-
-Update `PG_CONFIG` in `apps/dbms_assistant/config.py`:
-```python
-PG_CONFIG = {
-    "host": "localhost",
-    "port": 5432,
-    "dbname": "postgres",
-    "user": "your_postgres_username",
-}
+**4. Build the vector stores**
+```bash
+python pipeline/process_document.py data/dbms/DATABASE_MANAGEMENT_SYSTEMS.pdf data/dbms
+python pipeline/process_document.py data/intro-to-ai/Intro_to_AI_transcript.pdf data/intro-to-ai
+bash pipeline/build_vector_stores.sh --subject networking
 ```
 
-**7. Build the vector stores**
+**5. Set up the React frontend**
 ```bash
-# DBMS assistant
-python pipeline/process_document.py data/dbms/DATABASE_MANAGEMENT_SYSTEMS.pdf data/dbms
-
-# Intro to AI chatbot
-python pipeline/process_document.py data/intro-to-ai/Intro_to_AI_transcript.pdf data/intro-to-ai
+cd frontend
+npm install
 ```
 
 ---
 
 ## Running the Apps
 
-**Multi-page app (home + all agents):**
+**FastAPI backend:**
 ```bash
-streamlit run apps/home.py
+uvicorn apps.api.main:app --reload --port 8000
 ```
 
-**DBMS agent directly:**
+**React frontend:**
 ```bash
-streamlit run apps/dbms_assistant/ui.py
+cd frontend && npm run dev   # http://localhost:5173
+```
+
+**Legacy Streamlit multi-page app:**
+```bash
+streamlit run apps/home.py
 ```
 
 **Intro to AI Chatbot:**
@@ -454,30 +472,30 @@ source venv/bin/activate
 pytest tests/ -v
 ```
 
-- 104 tests across 2 test files, 85% coverage
+- 141 tests across 3 test files, 90% coverage
 - Zero API cost — all Bedrock, OpenAI, Chroma, PostgreSQL, and Modal calls are mocked
-- Streamlit is stubbed via `tests/conftest.py` — no running server needed
-
-**Test files:**
 
 | File | Tests | Coverage |
 |---|---|---|
 | `tests/test_dbms_agent.py` | 61 | DBMS tools, evaluator, routing, agent |
 | `tests/test_networking_agent.py` | 43 | Networking tools, evaluator, routing |
+| `tests/test_mcp_server.py` | 37 | MCP server validator, sanitizer, auth, tools |
 
 ---
 
 ## Building the Vector Stores
 
 ```bash
-# Single subject
+# DBMS (from PDF)
 python pipeline/process_document.py data/dbms/DATABASE_MANAGEMENT_SYSTEMS.pdf data/dbms
 
-# All subjects via shell script
-bash pipeline/build_vector_stores.sh
+# Networking (from GitHub repo)
+bash pipeline/build_vector_stores.sh --subject networking
+# or directly:
+python pipeline/process_github_repo.py https://github.com/SystemsApproach/book data/networking --keep-clone
 
-# Single subject via shell script
-bash pipeline/build_vector_stores.sh --subject dbms
+# All subjects
+bash pipeline/build_vector_stores.sh
 ```
 
 ---
@@ -500,7 +518,7 @@ bash pipeline/build_vector_stores.sh --subject dbms
 | `pending_input` | `str` | Starter prompt clicked — consumed on next rerun |
 | `pending_sql_approval` | `str` | Mutating SQL awaiting human approval |
 
-### Networking Agent Keys (prefixed `net_` to avoid collision)
+### Networking Agent Keys (prefixed `net_`)
 
 | Key | Type | Description |
 |---|---|---|
@@ -509,6 +527,10 @@ bash pipeline/build_vector_stores.sh --subject dbms
 | `net_hint_level` | `int` | Number of hints revealed for the current step |
 | `net_attempts` | `int` | Number of answer submissions for the current step |
 | `net_step_results` | `list[dict]` | Per-step result: `{correct, score, attempts, hints_used}` |
+
+### FastAPI Session Store (`apps/api/session_store.py`)
+
+Thread-safe in-memory dict keyed by `thread_id`. The `_SessionProxy` class in `evaluators.py` patches `st.session_state` per-thread before calling existing evaluator/agent functions, then restores it — zero code duplication from the Streamlit layer.
 
 ---
 
@@ -519,24 +541,16 @@ bash pipeline/build_vector_stores.sh --subject dbms
 1. Create `apps/<subject>_assistant/config.py` — `VECTOR_STORE_DIR`, `SYSTEM_PROMPT`
 2. Create `apps/<subject>_assistant/tools.py` — subject-specific `@tool` functions
 3. Create `apps/<subject>_assistant/agent.py` — thin wrapper around `build_agent`
-4. Create `apps/pages/N_<Subject>_Assistant.py` — Streamlit page
+4. Add a new route in `apps/api/main.py`
 5. Build the vector store: `python pipeline/process_document.py data/<subject>/book.pdf data/<subject>`
-
-No changes to `apps/shared/` needed.
 
 ### Add a new agent tool
 
-1. Define a function with `@tool` in the subject's `tools.py` — the docstring is what the agent reads
+1. Define a function with `@tool` in the subject's `tools.py`
 2. Add `@sandboxed` if the tool is a pure LLM call or pure compute (no `st.session_state` access)
 3. Add it to the `tools` tuple in the subject's `agent.py`
 4. Add a bullet describing it in `SYSTEM_PROMPT` in `config.py`
 5. Restart the app to clear `@st.cache_resource`
-
-### Add a UI-layer function (Postgres or session state access)
-
-1. Add the function to `evaluator.py`
-2. Import and call it directly from `ui.py`
-3. Do NOT register it as a `@tool` and do NOT add `@sandboxed` — this avoids the LangGraph ToolMessage history mismatch
 
 ---
 
@@ -548,8 +562,13 @@ No changes to `apps/shared/` needed.
 | Agent Framework | LangGraph ReAct |
 | Agent Memory | LangGraph MemorySaver |
 | RAG / Vector Store | Chroma + `text-embedding-3-small` (OpenAI embeddings) |
-| PDF Processing | PyMuPDF + Tesseract OCR |
+| RAG Retrieval | Hybrid BM25+dense (LlamaIndex) + cross-encoder reranker + sentence window |
+| PDF Processing | PyMuPDF + Tesseract OCR + SentenceWindowNodeParser |
 | Database | PostgreSQL (psycopg2) |
-| UI | Streamlit multi-page |
+| Backend API | FastAPI + uvicorn |
+| Frontend | React 18 + TypeScript + Vite + Framer Motion |
+| UI (legacy) | Streamlit multi-page |
 | Sandbox | Modal (opt-in, `USE_MODAL=true`) |
 | Testing | pytest + unittest.mock |
+| Linting | flake8 (max-line-length=120) |
+| Branch Protection | GitHub Ruleset — PR required, 1 approval, stale review dismissal |

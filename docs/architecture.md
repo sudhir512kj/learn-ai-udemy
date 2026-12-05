@@ -311,24 +311,27 @@ Sessions are in-memory only — lost on page refresh or server restart.
 
 ## RAG Pipeline
 
+Three improvements over the baseline LangChain+Chroma+MMR stack:
+
 ```
-PDF file
+PDF / GitHub repo
     │
     ▼
-process_document.py
+process_document.py / process_github_repo.py
     │
     ├── is_scanned_pdf()?
     │     ├── yes → OCR each page with Tesseract
     │     └── no  → extract text with PyMuPDF
     │
-    ├── extract embedded images → GPT-4o-mini vision → description text
+    ├── extract embedded images → LLM vision → description text
     │
     ├── split text into theory / code chunks (regex CODE_PATTERN)
     │
-    ├── TokenTextSplitter on theory chunks (200 tokens, 40 overlap)
+    ├── SentenceWindowNodeParser(window_size=3) on theory chunks  ← NEW
+    │   stores surrounding 3-sentence window in chunk metadata
     │   (code and image chunks kept intact)
     │
-    └── Chroma.from_documents() → persist to data/dbms/
+    └── Chroma.from_documents() → persist to data/<subject>/
                 │
                 ▼
         chroma.sqlite3 + embedding vectors on disk
@@ -337,16 +340,26 @@ At query time:
     search_dbms_knowledge(query)
         │
         ▼
-    load_retriever() [@st.cache_resource — loaded once per process]
-        │
-        ▼
-    Chroma MMR retrieval (k=4, lambda_mult=0.7)
-        │
-        ▼
-    4 chunks returned with page number and type metadata
+    _hybrid_retrieve()  ← NEW
+        ├── dense: Chroma similarity_search (k=10)
+        └── BM25: BM25Retriever (k=10)
+              │
+              ▼
+        reciprocal rank fusion → merged candidate list
+              │
+              ▼
+        _rerank()  ← NEW
+        cross-encoder/ms-marco-MiniLM-L-2-v2 → top-4
+              │
+              ▼
+        _replace_with_window()  ← NEW
+        swap bare sentence with 3-sentence window if available
+              │
+              ▼
+        4 enriched chunks returned with page + type metadata
 ```
 
-MMR (Maximal Marginal Relevance) is used instead of standard cosine similarity to reduce redundancy. With `lambda_mult=0.7`, results are weighted 70% toward relevance and 30% toward diversity — preventing the agent from receiving 4 near-identical chunks from repeated definitions across chapters.
+**Why hybrid over MMR**: BM25 catches exact keyword matches that dense retrieval misses (e.g. SQL function names, error codes). RRF merges both ranked lists without requiring score normalization. The cross-encoder reranker then rescores the merged candidates with full query-document attention — significantly better than cosine similarity for technical content.
 
 ---
 

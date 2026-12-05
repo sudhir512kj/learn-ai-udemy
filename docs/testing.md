@@ -8,7 +8,7 @@ The test suite has one hard constraint: **zero API cost**. Every Bedrock/OpenAI 
 - Tests pass in CI without any AWS credentials, OpenAI keys, or Modal tokens
 - Tests are deterministic — no flaky LLM responses
 
-104 tests across 2 test files cover all business logic in both agents. The Streamlit UI pages, `apps/home.py`, and `apps/shared/llm.py` are excluded from coverage measurement.
+104 tests across 2 test files cover all business logic in both agents. The Streamlit UI pages, `apps/home.py`, `apps/shared/llm.py`, `apps/api/*`, `apps/shared/flashcard_ui.py`, and `apps/shared/sandbox.py` are excluded from coverage measurement.
 
 ---
 
@@ -23,25 +23,28 @@ pytest tests/ -v
 # Run a single file
 pytest tests/test_dbms_agent.py -v
 pytest tests/test_networking_agent.py -v
+pytest tests/test_mcp_server.py -v
 
 # Run a single class
 pytest tests/ -v -k TestEvaluateStudentSql
 
 # Run with coverage report
-pytest tests/ --cov=apps --cov-report=term-missing --cov-config=pytest.ini
+pytest tests/ --cov=apps --cov-report=term-missing
 ```
 
-Coverage threshold is 70% (set in `pytest.ini`). Current overall coverage: **85%**.
+Coverage threshold is 70% (set in `pytest.ini`). Current overall coverage: **90%**.
 
 | Module | Coverage |
 |---|---|
-| `apps/dbms_assistant/` | ~85% |
-| `apps/networking_assistant/` | ~85% |
-| `apps/shared/agent_builder.py` | ~80% |
-| `apps/shared/rag_tools.py` | ~80% |
-| `apps/shared/study_tools.py` | ~85% |
-| `apps/shared/sandbox.py` | ~75% |
+| `apps/dbms_assistant/` | ~90% |
+| `apps/networking_assistant/` | ~100% |
+| `apps/shared/agent_builder.py` | ~90% |
+| `apps/shared/rag_tools.py` | ~52% (hybrid pipeline branches) |
+| `apps/shared/study_tools.py` | ~92% |
 | `apps/shared/llm.py` | excluded (provider switching) |
+| `apps/shared/sandbox.py` | excluded (Modal runtime) |
+| `apps/shared/flashcard_ui.py` | excluded (Streamlit UI) |
+| `apps/api/*` | excluded (FastAPI layer) |
 | `apps/pages/*`, `apps/home.py` | excluded (Streamlit entry points) |
 
 ---
@@ -152,7 +155,7 @@ def _fake_conn(rows, cols):
 
 | Class | Tests |
 |---|---|
-| `TestSearchDbmsKnowledge` | RAG retrieval, empty results, multi-doc formatting |
+| `TestSearchDbmsKnowledge` | Hybrid RAG retrieval, empty results, multi-doc formatting |
 | `TestExplainSql` | LLM call, prompt content |
 | `TestGenerateQuiz` | Quiz content, topic in prompt |
 | `TestCreateWorkbook` | Solution hiding, session state, JSON parsing, fence stripping |
@@ -161,6 +164,12 @@ def _fake_conn(rows, cols):
 | `TestIsSqlSubmission` | SQL keyword detection, workbook state checks |
 | `TestIsHintRequest` | Hint phrase detection |
 | `TestInvokeAgent` | Last AI message extraction, tool call skipping |
+| `TestGenerateFlashcards` | JSON output, topic in prompt, plain-text fallback parser |
+| `TestCompareSqlApproaches` | Alternatives returned, SQL in prompt |
+| `TestDiagnoseSqlError` | Diagnosis returned, error+SQL in prompt |
+| `TestGenerateSchemaDiagram` | Diagram returned |
+| `TestQueryPostgres` | Mutating redirect, no rows, formatted table, connection error |
+| `TestSharedInvokeAgent` | PENDING_APPROVAL sentinel, no pending when prefix empty, update_state |
 
 ### `tests/test_networking_agent.py` — 43 tests
 
@@ -172,6 +181,21 @@ def _fake_conn(rows, cols):
 | `TestNetTrackLearningProgress` | Summary generation, no workbook error |
 | `TestIsWorkbookAnswer` | Active workbook check, short input rejection, question rejection |
 | `TestNetIsHintRequest` | Hint phrase detection |
+
+### `tests/test_mcp_server.py` — 37 tests
+
+| Class | Tests |
+|---|---|
+| `TestValidateQueryNetworkTopology` | VPC ID validation |
+| `TestValidateTracePacketPath` | SG ID validation |
+| `TestValidateExecuteNetworkChange` | Action + resource ID validation |
+| `TestValidateQueryDatabaseSchema` | Table name validation |
+| `TestValidateExecuteDatabaseChange` | SQL validation, length limit |
+| `TestSanitize*` | VPC, subnet, SG, route table sanitization |
+| `TestDenyList` | Dangerous action blocking |
+| `TestAuth` | Ambient creds, role assumption |
+| `TestQueryDatabaseSchema` | Table list, column list |
+| `TestExecuteDatabaseChange` | Blocked action, success, SQL error |
 
 ---
 
@@ -195,6 +219,7 @@ with patch("apps.dbms_assistant.tools.get_llm", ...):
 |---|---|
 | LLM in any tool | `apps.shared.llm.get_llm` |
 | `psycopg2.connect` in DBMS evaluator | `apps.dbms_assistant.evaluator.psycopg2.connect` |
-| `load_retriever` in DBMS tools | `apps.dbms_assistant.tools.load_retriever` |
+| Hybrid retrieval in any search tool | `apps.shared.rag_tools._hybrid_retrieve` |
+| Cross-encoder reranker | `apps.shared.rag_tools._rerank` |
 | `build_agent` in DBMS agent | `apps.dbms_assistant.agent.build_agent` |
-| RAG retriever in networking tools | `apps.networking_assistant.tools.load_retriever` |
+| `build_agent` in networking agent | `apps.networking_assistant.agent.build_agent` |
