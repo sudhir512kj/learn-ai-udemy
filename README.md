@@ -420,6 +420,11 @@ Edit `.env`:
 LLM_PROVIDER=bedrock
 AWS_DEFAULT_REGION=us-east-1
 USE_MODAL=false
+
+# Optional: enable LangSmith tracing
+# LANGCHAIN_TRACING_V2=true
+# LANGCHAIN_API_KEY=ls__...
+# LANGCHAIN_PROJECT=learn-ai-udemy
 ```
 
 **3. Configure PostgreSQL** (DBMS agent only)

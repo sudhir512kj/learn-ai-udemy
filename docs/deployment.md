@@ -279,13 +279,50 @@ exec streamlit run apps/dbms_assistant/ui.py --server.port=8501 --server.headles
 | `LLM_PROVIDER` | No | `bedrock` (default) or `openai` | `bedrock` |
 | `AWS_DEFAULT_REGION` | Bedrock only | AWS region for Bedrock | `us-east-1` |
 | `BEDROCK_MODEL` | No | Override Bedrock model ID | `anthropic.claude-3-5-haiku-20241022-v1:0` |
-| `OPENAI_API_KEY` | OpenAI only | OpenAI API key | `sk-...` |
+| `OPENAI_API_KEY` | OpenAI / embeddings | OpenAI API key (also used for RAG embeddings) | `sk-...` |
 | `OPENAI_MODEL` | No | Override OpenAI model | `gpt-4o-mini` |
 | `DATABASE_URL` | Yes (cloud) | Full PostgreSQL connection URL | `postgresql://user:pass@host:5432/dbname` |
 | `VECTOR_STORE_DIR` | No | Path to Chroma store (default: `data/dbms`) | `data/dbms` |
-| `USE_MODAL` | No | `true` to run eligible tools in Modal sandboxes (default: `false`) | `false` |
+| `USE_MODAL` | No | `true` to run eligible tools in Modal sandboxes | `false` |
+| `LANGCHAIN_TRACING_V2` | No | `true` to enable LangSmith tracing | `false` |
+| `LANGCHAIN_API_KEY` | LangSmith only | LangSmith API key | `ls__...` |
+| `LANGCHAIN_PROJECT` | No | LangSmith project name for grouping traces | `learn-ai-udemy` |
 
 AWS credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) are never set in `.env`. Use `~/.aws/credentials` locally or an instance/task role in cloud deployments.
+
+---
+
+## LangSmith Tracing
+
+LangSmith provides full observability into every agent invocation with zero code changes — LangChain/LangGraph automatically traces when the env vars are set.
+
+**Setup:**
+1. Go to [smith.langchain.com](https://smith.langchain.com) and sign up (free tier available)
+2. Settings → API Keys → Create API Key
+3. Add to `.env`:
+
+```bash
+LANGCHAIN_TRACING_V2=true
+LANGCHAIN_API_KEY=ls__...
+LANGCHAIN_PROJECT=learn-ai-udemy
+```
+
+**What gets traced automatically:**
+
+| Trace | What you see |
+|---|---|
+| Agent invocation | Full ReAct loop — every reasoning step |
+| Tool calls | Input args + output for every tool (`search_dbms_knowledge`, `create_workbook`, etc.) |
+| LLM calls | Prompt, completion, token usage, latency per call |
+| Errors | Full stack trace when a tool or LLM call fails |
+| Thread history | All turns grouped by `thread_id` |
+
+**For cloud deployments**, add `LANGCHAIN_TRACING_V2` and `LANGCHAIN_API_KEY` as secrets:
+- Render: Environment tab → Add environment variable
+- ECS: AWS Secrets Manager → inject via `secrets` in task definition
+- GCP Cloud Run: `--set-secrets LANGCHAIN_API_KEY=langsmith-key:latest`
+
+**Privacy note**: LangSmith receives the full prompt and completion content. If your workbook contains sensitive data, either disable tracing or enable [LangSmith data masking](https://docs.smith.langchain.com/how_to_guides/tracing/mask_inputs_outputs) in your project settings.
 
 ---
 
