@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from "uuid";
 import ChatMessage from "../components/ChatMessage";
 import WorkbookPanel from "../components/WorkbookPanel";
 import SqlApprovalBanner from "../components/SqlApprovalBanner";
+import NotesSidebar from "../components/NotesSidebar";
 import * as api from "../api/client";
 import type { Message, WorkbookState, Subject } from "../types";
 
@@ -37,6 +38,7 @@ export default function ChatPage({ subject, title, icon, starters }: Props) {
   const [activeSession, setActiveSession] = useState<string>("");
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const current = sessions[activeSession] ?? { threadId: "", messages: [], workbook: null, pendingSql: null };
@@ -203,6 +205,21 @@ export default function ChatPage({ subject, title, icon, starters }: Props) {
           >
             + New Session
           </button>
+          <button
+            onClick={() => setNotesOpen((o) => !o)}
+            style={{
+              padding: "6px 14px",
+              borderRadius: 8,
+              border: "1px solid #334155",
+              background: notesOpen ? "#1d4ed8" : "#1e293b",
+              color: notesOpen ? "white" : "#94a3b8",
+              fontSize: 13,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            📝 Notes
+          </button>
         </div>
 
         {/* Messages */}
@@ -290,6 +307,14 @@ export default function ChatPage({ subject, title, icon, starters }: Props) {
           </div>
         </div>
       </div>
+
+      {notesOpen && threadId && (
+        <NotesSidebar
+          threadId={threadId}
+          subject={subject}
+          onClose={() => setNotesOpen(false)}
+        />
+      )}
     </div>
   );
 }

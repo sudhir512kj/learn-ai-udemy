@@ -51,6 +51,7 @@ jobs:
       - name: Verify app imports cleanly
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
           PYTHONPATH: .
         run: |
           python -c "
@@ -59,8 +60,26 @@ jobs:
           import apps.dbms_assistant.config
           import apps.dbms_assistant.routing
           import apps.dbms_assistant.evaluator
+          import apps.networking_assistant.config
+          import apps.networking_assistant.routing
+          import apps.networking_assistant.evaluator
+          import apps.shared.study_tools
+          import apps.api.main
           print('All modules import cleanly')
           "
+
+      # ── Build frontend ────────────────────────────────────────────────────────
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build frontend
+        run: |
+          npm ci
+          npm run build
+        working-directory: frontend
 
       # ── Trigger Render deploy hook ────────────────────────────────────────────
       # RENDER_DEPLOY_HOOK_URL is a secret set in GitHub → Settings → Secrets.

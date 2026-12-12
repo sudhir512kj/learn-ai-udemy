@@ -1,4 +1,4 @@
-import type { ChatResponse, WorkbookState } from "../types";
+import type { ChatResponse, WorkbookState, Note } from "../types";
 
 const BASE = "http://localhost:8000/api";
 
@@ -66,4 +66,25 @@ export async function networkingEvaluate(threadId: string, answer: string): Prom
 export async function getNetworkingWorkbook(threadId: string): Promise<WorkbookState> {
   const res = await fetch(`${BASE}/networking/workbook/${threadId}`);
   return res.json();
+}
+
+export async function getNotes(params: {
+  thread_id?: string;
+  subject?: string;
+  from_date?: string;
+  to_date?: string;
+}): Promise<Note[]> {
+  const qs = new URLSearchParams();
+  if (params.thread_id) qs.set("thread_id", params.thread_id);
+  if (params.subject)   qs.set("subject", params.subject);
+  if (params.from_date) qs.set("from_date", params.from_date);
+  if (params.to_date)   qs.set("to_date", params.to_date);
+  const res = await fetch(`${BASE}/notes?${qs}`);
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function deleteNote(noteId: string): Promise<void> {
+  const res = await fetch(`${BASE}/notes/${noteId}`, { method: "DELETE" });
+  if (!res.ok) throw new Error(await res.text());
 }

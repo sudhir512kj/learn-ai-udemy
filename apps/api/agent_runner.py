@@ -5,6 +5,7 @@ create_workbook and create_networking_workbook can write to session state.
 """
 
 import streamlit as st
+from apps.api import session_store
 from apps.api.evaluators import _SessionProxy
 
 
@@ -19,11 +20,13 @@ def _with_session(thread_id: str, fn, *args, **kwargs):
 
 def invoke_dbms_agent(thread_id: str, message: str) -> tuple[str, str | None]:
     from apps.dbms_assistant.agent import invoke_agent
+    session_store.update(thread_id, {"thread_id": thread_id, "subject": "dbms"})
     return _with_session(thread_id, invoke_agent, message, thread_id)
 
 
 def invoke_networking_agent(thread_id: str, message: str) -> tuple[str, None]:
     from apps.networking_assistant.agent import invoke_agent
+    session_store.update(thread_id, {"thread_id": thread_id, "subject": "networking"})
     result = _with_session(thread_id, invoke_agent, message, thread_id)
     # networking agent returns (response,) not (response, pending)
     if isinstance(result, tuple):
