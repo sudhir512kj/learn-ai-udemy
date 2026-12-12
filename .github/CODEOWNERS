@@ -3,6 +3,12 @@
 
 # Core agent logic
 apps/dbms_assistant/ @sudhir512kj
+apps/networking_assistant/ @sudhir512kj
+apps/shared/ @sudhir512kj
+apps/api/ @sudhir512kj
+
+# Frontend
+frontend/ @sudhir512kj
 
 # Pipeline changes require explicit review
 pipeline/ @sudhir512kj
