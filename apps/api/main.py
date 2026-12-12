@@ -31,6 +31,7 @@ from apps.api.evaluators import (
 )
 from apps.dbms_assistant.routing import is_sql_submission, is_hint_request as dbms_hint
 from apps.networking_assistant.routing import is_hint_request as net_hint
+from apps.shared.study_tools import ensure_notes_table
 
 load_dotenv()
 
@@ -357,3 +358,72 @@ def get_networking_workbook(thread_id: str):
         "attempts": state.get("net_attempts", 0),
         "step_results": state.get("net_step_results", []),
     }
+
+
+# ── Notes ──────────────────────────────────────────────────────────────────────────────
+
+@app.get("/api/notes")
+def list_notes(
+    thread_id: str | None = None,
+    subject: str | None = None,
+    from_date: str | None = None,
+    to_date: str | None = None,
+):
+    try:
+        import psycopg2
+        from apps.dbms_assistant.config import PG_CONFIG
+        ensure_notes_table()
+        conn = psycopg2.connect(**PG_CONFIG)
+        conn.autocommit = True
+        cur = conn.cursor()
+
+        conditions = []
+        params = []
+        if thread_id:
+            conditions.append("thread_id = %s")
+            params.append(thread_id)
+        if subject:
+            conditions.append("subject = %s")
+            params.append(subject)
+        if from_date:
+            conditions.append("created_at >= %s")
+            params.append(from_date)
+        if to_date:
+            conditions.append("created_at <= %s")
+            params.append(to_date)
+
+        where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
+        cur.execute(
+            f"SELECT id, thread_id, subject, title, content, created_at FROM notes {where} ORDER BY created_at DESC",
+            params,
+        )
+        rows = cur.fetchall()
+        conn.close()
+        return [
+            {
+                "id": str(r[0]),
+                "thread_id": r[1],
+                "subject": r[2],
+                "title": r[3],
+                "content": r[4],
+                "created_at": r[5].isoformat(),
+            }
+            for r in rows
+        ]
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.delete("/api/notes/{note_id}")
+def delete_note(note_id: str):
+    try:
+        import psycopg2
+        from apps.dbms_assistant.config import PG_CONFIG
+        conn = psycopg2.connect(**PG_CONFIG)
+        conn.autocommit = True
+        cur = conn.cursor()
+        cur.execute("DELETE FROM notes WHERE id = %s", (note_id,))
+        conn.close()
+        return {"ok": True}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

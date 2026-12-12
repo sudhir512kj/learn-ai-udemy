@@ -3,10 +3,39 @@ Subject-agnostic study tools — usable by any agent.
 Each tool accepts a plain topic string and has no dependency on any subject module.
 """
 
+import psycopg2
+import streamlit as st
 from langchain_core.tools import tool
 from langchain_core.messages import HumanMessage
 from apps.shared.sandbox import sandboxed
 import apps.shared.llm as _llm
+
+
+def _get_pg_config():
+    """Import PG_CONFIG lazily to avoid circular imports."""
+    from apps.dbms_assistant.config import PG_CONFIG
+    return PG_CONFIG
+
+
+def ensure_notes_table():
+    """Create the notes table if it doesn't exist (idempotent)."""
+    conn = psycopg2.connect(**_get_pg_config())
+    conn.autocommit = True
+    cur = conn.cursor()
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS notes (
+            id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            thread_id   TEXT NOT NULL,
+            subject     TEXT NOT NULL,
+            title       TEXT NOT NULL,
+            content     TEXT NOT NULL,
+            created_at  TIMESTAMP DEFAULT NOW()
+        )
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS notes_thread_id_idx  ON notes (thread_id)")
+    cur.execute("CREATE INDEX IF NOT EXISTS notes_subject_idx    ON notes (subject)")
+    cur.execute("CREATE INDEX IF NOT EXISTS notes_created_at_idx ON notes (created_at)")
+    conn.close()
 
 
 @tool
@@ -130,3 +159,32 @@ def _parse_plain_text_flashcards(text: str, topic: str) -> list:
         i += 1
 
     return cards
+
+
+@tool
+def save_note(title: str, content: str) -> str:
+    """
+    Save a note to persistent storage for the current student session.
+    Use this when a student asks to save a response, explanation, workbook result,
+    summary, or any part of the conversation as a note.
+    - title: a short descriptive title for the note (max ~60 chars)
+    - content: the full markdown content to save (can include tables, code blocks, lists)
+    If the student says "save this as a note" without specifying what, ask them which
+    part of the conversation they want to save before calling this tool.
+    """
+    thread_id = getattr(st.session_state, "thread_id", "") or ""
+    subject = getattr(st.session_state, "subject", "general") or "general"
+    try:
+        ensure_notes_table()
+        conn = psycopg2.connect(**_get_pg_config())
+        conn.autocommit = True
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT INTO notes (thread_id, subject, title, content) VALUES (%s, %s, %s, %s) RETURNING id",
+            (thread_id, subject, title[:120], content),
+        )
+        note_id = cur.fetchone()[0]
+        conn.close()
+        return f"Note saved successfully (id: {note_id}). The student can view it in the Notes panel."
+    except Exception as e:
+        return f"Failed to save note: {e}"

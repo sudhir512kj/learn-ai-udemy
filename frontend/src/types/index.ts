@@ -37,3 +37,12 @@ export interface ChatResponse {
 }
 
 export type Subject = "dbms" | "networking";
+
+export interface Note {
+  id: string;
+  thread_id: string;
+  subject: string;
+  title: string;
+  content: string;
+  created_at: string;
+}
