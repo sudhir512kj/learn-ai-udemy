@@ -135,6 +135,13 @@ export default function ChatPage({ subject, agentName, agentRole, color, tint, i
       setActiveSession(Object.keys(sessions)[0]);
     }
   }, []);
+
+  // Auto-create a session when all sessions are deleted
+  useEffect(() => {
+    if (Object.keys(sessions).length === 0) {
+      createSession();
+    }
+  }, [sessions]);
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, loading]);
 
   async function refreshWorkbook(tid: string) {
