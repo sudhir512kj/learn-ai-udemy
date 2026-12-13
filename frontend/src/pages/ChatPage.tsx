@@ -11,7 +11,11 @@ import type { Message, WorkbookState, Subject } from "../types";
 interface Props {
   subject: Subject;
   title: string;
-  icon: string;
+  agentName: string;
+  agentRole: string;
+  color: string;
+  tint: string;
+  icon: React.ReactNode;
   starters: string[];
 }
 
@@ -32,14 +36,46 @@ function makeSessionName(sessions: Record<string, SessionData>) {
   return `Session ${i}`;
 }
 
-export default function ChatPage({ subject, title, icon, starters }: Props) {
+// ── Icons ────────────────────────────────────────────────────────────────────
+
+function HomeIcon() {
+  return <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m3 11 9-8 9 8" /><path d="M5 10v10h14V10M9 20v-6h6v6" /></svg>;
+}
+function MessageIcon({ size = 17 }: { size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4Z" /></svg>;
+}
+function GridIcon({ size = 17 }: { size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></svg>;
+}
+function PlusIcon() {
+  return <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14" /></svg>;
+}
+function FileIcon({ size = 14 }: { size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M6 2h8l4 4v16H6Z" /><path d="M14 2v5h5M9 13h6M9 17h6" /></svg>;
+}
+function XIcon({ size = 12 }: { size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m6 6 12 12M18 6 6 18" /></svg>;
+}
+function SendIcon() {
+  return <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m22 2-7 20-4-9-9-4Z" /><path d="M22 2 11 13" /></svg>;
+}
+function DotsIcon() {
+  return <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="5" cy="12" r="1" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none" /><circle cx="19" cy="12" r="1" fill="currentColor" stroke="none" /></svg>;
+}
+function NoteIcon() {
+  return <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" /></svg>;
+}
+
+export default function ChatPage({ subject, title, agentName, agentRole, color, tint, icon, starters }: Props) {
   const navigate = useNavigate();
   const [sessions, setSessions] = useState<Record<string, SessionData>>({});
   const [activeSession, setActiveSession] = useState<string>("");
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const current = sessions[activeSession] ?? { threadId: "", messages: [], workbook: null, pendingSql: null };
   const threadId = current.threadId;
@@ -48,12 +84,8 @@ export default function ChatPage({ subject, title, icon, starters }: Props) {
   const pendingSql = current.pendingSql;
 
   function updateCurrent(patch: Partial<SessionData>) {
-    setSessions((prev) => ({
-      ...prev,
-      [activeSession]: { ...prev[activeSession], ...patch },
-    }));
+    setSessions((prev) => ({ ...prev, [activeSession]: { ...prev[activeSession], ...patch } }));
   }
-
   function setPendingSql(val: string | null) { updateCurrent({ pendingSql: val }); }
   function setWorkbook(val: WorkbookState | null) { updateCurrent({ workbook: val }); }
   function setMessages(updater: Message[] | ((prev: Message[]) => Message[])) {
@@ -72,16 +104,10 @@ export default function ChatPage({ subject, title, icon, starters }: Props) {
   }
 
   useEffect(() => { createSession(); }, []);
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, loading]);
+  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, loading]);
 
   async function refreshWorkbook(tid: string) {
-    const wb =
-      subject === "dbms"
-        ? await api.getDbmsWorkbook(tid)
-        : await api.getNetworkingWorkbook(tid);
+    const wb = subject === "dbms" ? await api.getDbmsWorkbook(tid) : await api.getNetworkingWorkbook(tid);
     setWorkbook(wb);
   }
 
@@ -94,12 +120,10 @@ export default function ChatPage({ subject, title, icon, starters }: Props) {
     addMessage("user", text);
     setInput("");
     setLoading(true);
-
     try {
       let res;
       const hasWorkbook = workbook?.workbook != null;
-      const stepDone = hasWorkbook && (workbook!.current_step >= (workbook!.workbook!.steps.length));
-
+      const stepDone = hasWorkbook && workbook!.current_step >= workbook!.workbook!.steps.length;
       if (subject === "dbms" && hasWorkbook && !stepDone && isSqlLike(text)) {
         res = await api.dbmsEvaluate(threadId, text);
       } else if (subject === "networking" && hasWorkbook && !stepDone && text.trim().length > 20 && !text.endsWith("?")) {
@@ -109,12 +133,9 @@ export default function ChatPage({ subject, title, icon, starters }: Props) {
       } else {
         res = await api.networkingChat(threadId, text);
       }
-
       addMessage("assistant", res.response);
       if (res.pending_sql) setPendingSql(res.pending_sql);
       if (res.workbook_advanced || res.workbook_complete) await refreshWorkbook(threadId);
-
-      // Refresh workbook after any message that might have created one
       if (!hasWorkbook) await refreshWorkbook(threadId);
     } catch (e: any) {
       addMessage("assistant", `⚠️ Error: ${e.message}`);
@@ -129,191 +150,251 @@ export default function ChatPage({ subject, title, icon, starters }: Props) {
     setPendingSql(null);
     addMessage("assistant", res.message);
   }
-
   async function handleReject() {
     if (!pendingSql) return;
     await api.dbmsApprove(threadId, false, pendingSql);
     setPendingSql(null);
     addMessage("assistant", "🚫 SQL execution rejected.");
   }
+  async function handleHint() { await send("give me a hint"); }
 
-  async function handleHint() {
-    await send("give me a hint");
-  }
+  const sessionNames = Object.keys(sessions);
 
   return (
-    <div style={{ display: "flex", height: "100vh", background: "#0f172a", color: "white", fontFamily: "system-ui, sans-serif" }}>
+    <div style={{ display: "flex", height: "100vh", minHeight: 620, overflow: "hidden", background: "#fbfaf7", color: "#29342d", fontFamily: "'DM Sans', system-ui, sans-serif" }}>
 
-      {/* Sidebar */}
-      <div style={{ width: 280, borderRight: "1px solid #1e293b", display: "flex", flexDirection: "column", flexShrink: 0 }}>
-        <div style={{ padding: "16px", borderBottom: "1px solid #1e293b", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <h2 style={{ margin: 0, fontSize: 16, color: "#94a3b8" }}>📋 Workbook</h2>
+      {/* Mobile overlay */}
+      {sidebarOpen && (
+        <button
+          style={{ position: "fixed", inset: 0, zIndex: 30, background: "rgba(29,42,36,.3)", border: "none" }}
+          onClick={() => setSidebarOpen(false)}
+          aria-label="Close navigation"
+        />
+      )}
+
+      {/* Left sidebar */}
+      <aside style={{
+        position: "fixed", inset: "0 auto 0 0", zIndex: 40,
+        width: 276, display: "flex", flexDirection: "column",
+        borderRight: "1px solid #dadbd1", background: "#f0f1eb",
+        transform: sidebarOpen ? "translateX(0)" : "translateX(-100%)",
+        transition: "transform 220ms ease",
+      }}
+        className="lg-sidebar"
+      >
+        {/* Logo */}
+        <div style={{ height: 72, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 20px", flexShrink: 0 }}>
+          <button onClick={() => navigate("/")} style={{ display: "flex", alignItems: "center", gap: 10, background: "none", border: "none", cursor: "pointer" }}>
+            <span className="logo-mark"><i /><i /><i /></span>
+            <span className="font-display" style={{ fontSize: 20, letterSpacing: "-0.03em", color: "#233128" }}>Techwise</span>
+          </button>
+          <button className="icon-btn" onClick={() => setSidebarOpen(false)} style={{ display: "flex" }}><XIcon size={18} /></button>
+        </div>
+
+        {/* New session */}
+        <div style={{ padding: "0 12px", flexShrink: 0 }}>
           <button
-            onClick={() => navigate("/")}
-            style={{ padding: "4px 10px", borderRadius: 6, border: "1px solid #334155", background: "transparent", color: "#64748b", fontSize: 12, cursor: "pointer" }}
+            onClick={createSession}
+            style={{ display: "flex", height: 44, width: "100%", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 12, border: "none", background: "#2d493b", color: "white", fontSize: 14, fontWeight: 600, boxShadow: "0 4px 12px rgba(45,73,59,.22)", cursor: "pointer" }}
           >
-            ← Home
+            <PlusIcon /> New session
           </button>
         </div>
-        <div style={{ flex: 1, overflowY: "auto" }}>
-          <WorkbookPanel state={workbook} onHint={handleHint} />
-        </div>
-      </div>
 
-      {/* Main chat */}
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
+        {/* Nav */}
+        <nav style={{ marginTop: 20, padding: "0 12px", display: "flex", flexDirection: "column", gap: 2, flexShrink: 0 }}>
+          <button onClick={() => navigate("/")} className="nav-row"><HomeIcon /> Home</button>
+          <button className="nav-row active"><MessageIcon /> Sessions
+            <span style={{ marginLeft: "auto", borderRadius: 9999, background: "#dde2da", padding: "2px 8px", fontSize: 10 }}>{sessionNames.length}</span>
+          </button>
+          <button onClick={() => navigate("/")} className="nav-row"><GridIcon /> All tutors</button>
+        </nav>
 
-        {/* Header */}
-        <div style={{ padding: "16px 24px", borderBottom: "1px solid #1e293b", display: "flex", alignItems: "center", gap: 10 }}>
-          <span style={{ fontSize: 24 }}>{icon}</span>
-          <div style={{ flex: 1 }}>
-            <h1 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>{title}</h1>
-            <p style={{ margin: 0, fontSize: 12, color: "#64748b" }}>
-              Thread: {threadId.slice(0, 8) || "…"}
-            </p>
+        <div style={{ margin: "20px 20px 0", height: 1, background: "#d9dbd2", flexShrink: 0 }} />
+
+        {/* Session list */}
+        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", padding: "0 12px", marginTop: 16 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 8px", marginBottom: 8, flexShrink: 0 }}>
+            <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: "#7b827c" }}>Sessions</span>
+            <button style={{ background: "none", border: "none", color: "#89908a" }}><DotsIcon /></button>
           </div>
+          <div style={{ overflowY: "auto", display: "flex", flexDirection: "column", gap: 2 }}>
+            {sessionNames.map((name) => (
+              <button
+                key={name}
+                onClick={() => { setActiveSession(name); setSidebarOpen(false); }}
+                style={{ width: "100%", borderRadius: 8, border: "none", padding: "10px 12px", textAlign: "left", background: activeSession === name ? "white" : "transparent", boxShadow: activeSession === name ? "0 1px 3px rgba(35,49,40,.08)" : "none", cursor: "pointer", transition: "background 140ms ease" }}
+              >
+                <div style={{ fontSize: 13, fontWeight: 500, color: "#374239", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</div>
+                <div style={{ marginTop: 2, fontSize: 10, color: "#8b918c" }}>{agentName} · Just now</div>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* User card */}
+        <div style={{ margin: 12, borderRadius: 12, border: "1px solid #dadcd3", background: "#f8f8f4", padding: 12, flexShrink: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span style={{ display: "grid", height: 32, width: 32, placeItems: "center", borderRadius: "50%", background: "#d8e5d3", fontSize: 10, fontWeight: 700, color: "#526c49", flexShrink: 0 }}>AK</span>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <p style={{ fontSize: 12, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Alex Kim</p>
+              <p style={{ fontSize: 10, color: "#858c86" }}>Computer Science · Year 2</p>
+            </div>
+            <DotsIcon />
+          </div>
+        </div>
+      </aside>
+
+      {/* Main area — offset for sidebar on large screens */}
+      <section style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, marginLeft: 0 }}>
+
+        {/* Top header */}
+        <header style={{ height: 72, flexShrink: 0, display: "flex", alignItems: "center", gap: 12, borderBottom: "1px solid #e1e1d8", background: "#fffefb", padding: "0 20px" }}>
+          <button className="icon-btn" onClick={() => setSidebarOpen(true)} style={{ flexShrink: 0 }}><GridIcon /></button>
+
+          {/* Agent info */}
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flex: 1, minWidth: 0 }}>
+            <span style={{ height: 36, width: 36, borderRadius: 12, display: "grid", placeItems: "center", color, background: tint, flexShrink: 0 }}>
+              {icon}
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <p style={{ fontSize: 14, fontWeight: 700, lineHeight: 1.2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{agentName}</p>
+              <p style={{ fontSize: 10, color: "#818983" }}>{agentRole}</p>
+            </div>
+          </div>
+
+          {/* Session selector */}
           <select
             value={activeSession}
             onChange={(e) => setActiveSession(e.target.value)}
-            style={{
-              padding: "6px 10px",
-              borderRadius: 8,
-              border: "1px solid #334155",
-              background: "#1e293b",
-              color: "#94a3b8",
-              fontSize: 13,
-              cursor: "pointer",
-            }}
+            style={{ padding: "6px 10px", borderRadius: 8, border: "1px solid #dedfd7", background: "white", color: "#374239", fontSize: 12, fontWeight: 500, cursor: "pointer", boxShadow: "0 1px 2px rgba(35,49,40,.04)" }}
           >
-            {Object.keys(sessions).map((name) => (
-              <option key={name} value={name}>{name}</option>
-            ))}
+            {sessionNames.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
+
           <button
             onClick={createSession}
             disabled={loading}
-            style={{
-              padding: "6px 14px",
-              borderRadius: 8,
-              border: "1px solid #334155",
-              background: "#1e293b",
-              color: "#94a3b8",
-              fontSize: 13,
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-            }}
+            style={{ display: "flex", alignItems: "center", gap: 6, height: 36, padding: "0 14px", borderRadius: 8, border: "1px solid #dedfd7", background: "white", color: "#374239", fontSize: 12, fontWeight: 600, boxShadow: "0 1px 2px rgba(35,49,40,.04)", whiteSpace: "nowrap" }}
           >
-            + New Session
+            <PlusIcon /> New
           </button>
+
           <button
             onClick={() => setNotesOpen((o) => !o)}
-            style={{
-              padding: "6px 14px",
-              borderRadius: 8,
-              border: "1px solid #334155",
-              background: notesOpen ? "#1d4ed8" : "#1e293b",
-              color: notesOpen ? "white" : "#94a3b8",
-              fontSize: 13,
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-            }}
+            style={{ display: "flex", alignItems: "center", gap: 6, height: 36, padding: "0 14px", borderRadius: 8, border: "1px solid #dedfd7", background: notesOpen ? "#2d493b" : "white", color: notesOpen ? "white" : "#374239", fontSize: 12, fontWeight: 600, boxShadow: "0 1px 2px rgba(35,49,40,.04)", whiteSpace: "nowrap", transition: "background 160ms ease, color 160ms ease" }}
           >
-            📝 Notes
+            <NoteIcon /> Notes
           </button>
+        </header>
+
+        {/* Workspace tabs */}
+        <div style={{ height: 44, flexShrink: 0, display: "flex", alignItems: "flex-end", gap: 4, borderBottom: "1px solid #e2e3db", background: "#f7f7f2", padding: "0 20px" }}>
+          <button className="workspace-tab active">
+            <MessageIcon size={14} /> Chat
+          </button>
+          {workbook?.workbook && (
+            <button className="workspace-tab">
+              <FileIcon size={14} /> Workbook
+            </button>
+          )}
         </div>
 
         {/* Messages */}
-        <div style={{ flex: 1, overflowY: "auto", padding: "20px 24px" }}>
-          {messages.length === 0 && (
-            <div style={{ textAlign: "center", marginTop: 60 }}>
-              <p style={{ color: "#475569", marginBottom: 24, fontSize: 15 }}>Try asking:</p>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "center" }}>
+        <div style={{ flex: 1, overflowY: "auto", minHeight: 0 }}>
+          <div style={{ maxWidth: 780, margin: "0 auto", padding: "40px 24px 40px" }}>
+
+            {/* Agent intro */}
+            <div style={{ display: "flex", alignItems: "center", gap: 16, borderBottom: "1px solid #e4e4dc", paddingBottom: 28, marginBottom: 40 }}>
+              <span style={{ height: 48, width: 48, borderRadius: 15, display: "grid", placeItems: "center", color, background: tint, flexShrink: 0 }}>
+                {icon}
+              </span>
+              <div>
+                <p style={{ fontSize: 12, fontWeight: 500, color: "#879088" }}>Learning with</p>
+                <h1 className="font-display" style={{ fontSize: 24, letterSpacing: "-0.025em" }}>
+                  {agentName} <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 14, fontWeight: 400, color: "#8b928d" }}>· {agentRole}</span>
+                </h1>
+              </div>
+            </div>
+
+            {/* Starters */}
+            {messages.length === 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 32 }}>
                 {starters.map((s) => (
-                  <button
-                    key={s}
-                    onClick={() => send(s)}
-                    style={{
-                      padding: "10px 16px",
-                      borderRadius: 20,
-                      border: "1px solid #334155",
-                      background: "#1e293b",
-                      color: "#94a3b8",
-                      cursor: "pointer",
-                      fontSize: 13,
-                    }}
-                  >
-                    {s}
-                  </button>
+                  <button key={s} onClick={() => send(s)} className="suggestion-pill">{s}</button>
                 ))}
               </div>
+            )}
+
+            {/* Message list */}
+            <div style={{ display: "flex", flexDirection: "column", gap: 32 }}>
+              {messages.map((msg) => (
+                <ChatMessage key={msg.id} message={msg} agentColor={color} agentTint={tint} agentIcon={icon} />
+              ))}
             </div>
-          )}
 
-          {messages.map((msg) => (
-            <ChatMessage key={msg.id} message={msg} />
-          ))}
-
-          {loading && (
-            <div style={{ display: "flex", justifyContent: "flex-start", marginBottom: 16 }}>
-              <div style={{ background: "#1e293b", borderRadius: "4px 16px 16px 16px", padding: "12px 20px", border: "1px solid #334155" }}>
-                <span style={{ color: "#64748b", fontSize: 14 }}>Thinking…</span>
+            {/* Thinking indicator */}
+            {loading && (
+              <div style={{ display: "flex", gap: 14, marginTop: 32 }}>
+                <span style={{ height: 36, width: 36, borderRadius: 12, display: "grid", placeItems: "center", color, background: tint, flexShrink: 0 }}>{icon}</span>
+                <div style={{ paddingTop: 6, fontSize: 14, color: "#8b928d" }}>Thinking…</div>
               </div>
-            </div>
-          )}
+            )}
 
-          {pendingSql && subject === "dbms" && (
-            <SqlApprovalBanner sql={pendingSql} onApprove={handleApprove} onReject={handleReject} />
-          )}
+            {/* SQL approval */}
+            {pendingSql && subject === "dbms" && (
+              <div style={{ marginTop: 24 }}>
+                <SqlApprovalBanner sql={pendingSql} onApprove={handleApprove} onReject={handleReject} />
+              </div>
+            )}
 
-          <div ref={bottomRef} />
-        </div>
+            {/* Workbook panel inline */}
+            {workbook?.workbook && (
+              <div style={{ marginTop: 32, borderRadius: 16, border: "1px solid #e0e1d8", background: "#f7f7f2", overflow: "hidden" }}>
+                <WorkbookPanel state={workbook} onHint={handleHint} />
+              </div>
+            )}
 
-        {/* Input */}
-        <div style={{ padding: "16px 24px", borderTop: "1px solid #1e293b" }}>
-          <div style={{ display: "flex", gap: 10 }}>
-            <input
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && send(input)}
-              placeholder={`Ask anything about ${subject === "dbms" ? "DBMS" : "networking"}…`}
-              disabled={loading}
-              style={{
-                flex: 1,
-                padding: "12px 16px",
-                borderRadius: 10,
-                border: "1px solid #334155",
-                background: "#1e293b",
-                color: "white",
-                fontSize: 14,
-                outline: "none",
-              }}
-            />
-            <button
-              onClick={() => send(input)}
-              disabled={loading || !input.trim()}
-              style={{
-                padding: "12px 20px",
-                borderRadius: 10,
-                border: "none",
-                background: loading || !input.trim() ? "#1e293b" : "#3b82f6",
-                color: loading || !input.trim() ? "#475569" : "white",
-                cursor: loading || !input.trim() ? "not-allowed" : "pointer",
-                fontSize: 14,
-                fontWeight: 600,
-              }}
-            >
-              Send
-            </button>
+            <div ref={bottomRef} />
           </div>
         </div>
-      </div>
 
+        {/* Input area */}
+        <div style={{ flexShrink: 0, background: "linear-gradient(to top, #fbfaf7 80%, transparent)", padding: "8px 24px 20px" }}>
+          <div style={{ maxWidth: 780, margin: "0 auto" }}>
+            <form
+              className="chat-form"
+              onSubmit={(e) => { e.preventDefault(); send(input); }}
+            >
+              <textarea
+                ref={textareaRef}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }}
+                rows={2}
+                placeholder={`Message ${agentName}…`}
+                disabled={loading}
+                style={{ display: "block", width: "100%", resize: "none", background: "transparent", border: "none", outline: "none", padding: "8px 12px", fontSize: 14, lineHeight: 1.6, color: "#29342d" }}
+              />
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", padding: "0 4px 4px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ fontSize: 10, color: "#a0a5a1" }}>Shift + Enter for new line</span>
+                  <button type="submit" disabled={!input.trim() || loading} className="send-btn">
+                    <SendIcon />
+                  </button>
+                </div>
+              </div>
+            </form>
+            <p style={{ marginTop: 8, textAlign: "center", fontSize: 9, color: "#a0a5a1" }}>
+              AI tutors can make mistakes. Verify important concepts with your course materials.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Notes panel */}
       {notesOpen && threadId && (
-        <NotesSidebar
-          threadId={threadId}
-          subject={subject}
-          onClose={() => setNotesOpen(false)}
-        />
+        <NotesSidebar threadId={threadId} subject={subject} onClose={() => setNotesOpen(false)} />
       )}
     </div>
   );
