@@ -103,6 +103,8 @@ Includes a `_parse_plain_text_flashcards()` fallback parser that handles two lay
 
 Strips markdown code fences and extracts embedded JSON from prose before falling back to the plain-text parser.
 
+**Agent output rule**: Both DBMS and Networking `SYSTEM_PROMPT` instruct the agent to pass the raw JSON return value verbatim to the frontend — no rewording, no bullet points. The agent may prepend one short sentence (e.g. "Here are your flashcards:") but the JSON must appear unchanged on its own line immediately after. This is required for the React `FlashcardCarousel` component to parse and render the cards.
+
 ---
 
 ## `apps/shared/agent_builder.py`

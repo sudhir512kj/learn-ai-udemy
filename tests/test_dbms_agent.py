@@ -461,6 +461,13 @@ class TestGenerateFlashcards:
         assert data["topic"] == "indexing"
         assert data["cards"][0]["term"] == "Indexing"
 
+    def test_system_prompt_requires_verbatim_json_output(self):
+        """Both agent system prompts must instruct the agent to pass flashcard JSON verbatim."""
+        from apps.dbms_assistant.config import SYSTEM_PROMPT as DBMS_PROMPT
+        from apps.networking_assistant.config import SYSTEM_PROMPT as NET_PROMPT
+        for prompt in (DBMS_PROMPT, NET_PROMPT):
+            assert "verbatim" in prompt or "EXACTLY as-is" in prompt or "MUST output" in prompt
+
 
 # ── 11. compare_sql_approaches ───────────────────────────────────────────────
 

@@ -329,7 +329,14 @@ export default function ChatPage({ subject, title, agentName, agentRole, color, 
             {/* Message list */}
             <div style={{ display: "flex", flexDirection: "column", gap: 32 }}>
               {messages.map((msg) => (
-                <ChatMessage key={msg.id} message={msg} agentColor={color} agentTint={tint} agentIcon={icon} />
+                <ChatMessage
+                  key={msg.id}
+                  message={msg}
+                  agentColor={color}
+                  agentTint={tint}
+                  agentIcon={icon}
+                  onSaveNote={msg.role === "assistant" ? () => send(`save this as a note: ${msg.content}`) : undefined}
+                />
               ))}
             </div>
 

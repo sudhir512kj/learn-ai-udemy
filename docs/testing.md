@@ -164,7 +164,7 @@ def _fake_conn(rows, cols):
 | `TestIsSqlSubmission` | SQL keyword detection, workbook state checks |
 | `TestIsHintRequest` | Hint phrase detection |
 | `TestInvokeAgent` | Last AI message extraction, tool call skipping |
-| `TestGenerateFlashcards` | JSON output, topic in prompt, plain-text fallback parser |
+| `TestGenerateFlashcards` | JSON output, topic in prompt, plain-text fallback parser, verbatim JSON rule in system prompt |
 | `TestCompareSqlApproaches` | Alternatives returned, SQL in prompt |
 | `TestDiagnoseSqlError` | Diagnosis returned, error+SQL in prompt |
 | `TestGenerateSchemaDiagram` | Diagram returned |
