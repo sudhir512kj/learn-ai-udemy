@@ -328,7 +328,6 @@ def networking_evaluate(req: EvalRequest):
 
         eval_result = evaluate_networking_answer(req.thread_id, req.answer)
 
-        import json
         if eval_result.get("status") == "correct":
             agent_message = (
                 f"The student answered Step {step_index + 1} correctly (score: {eval_result.get('score')}/100).\n\n"
