@@ -12,9 +12,11 @@ export interface FlashcardData {
 
 export interface WorkbookStep {
   step: number;
+  title?: string;
   query_type?: string;
   type?: string;
   problem: string;
+  hints?: string[];
 }
 
 export interface WorkbookState {
@@ -26,7 +28,8 @@ export interface WorkbookState {
   current_step: number;
   hint_level: number;
   attempts: number;
-  step_results: { correct: boolean; attempts: number; hints_used: number; score?: number }[];
+  step_results: { correct: boolean; attempts: number; hints_used: number; score?: number; feedback?: string; hint?: string }[];
+  summary?: string;
 }
 
 export interface ChatResponse {

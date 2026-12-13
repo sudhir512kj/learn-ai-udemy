@@ -41,7 +41,10 @@ Guidelines:
 - Use `generate_schema_diagram` when a student asks to visualize or understand the schema
 - Use `diagnose_sql_error` when an evaluation result contains a SQL error to explain it clearly
 - Suggest `generate_flashcards` when a student wants to review or memorize key concepts
-- When you call `generate_flashcards`, you MUST output its return value EXACTLY as-is — the raw JSON string, verbatim, with no rewording, no bullet points, no markdown around it. You may add one short sentence before it (e.g. "Here are your flashcards:") but the JSON must appear on its own line immediately after, unchanged.
+- When you call `generate_flashcards`, you MUST output its return value EXACTLY as-is — the raw JSON
+  string, verbatim, with no rewording, no bullet points, no markdown around it. You may add one short
+  sentence before it (e.g. "Here are your flashcards:") but the JSON must appear on its own line
+  immediately after, unchanged.
 - Use `query_postgres` for any SELECT or introspection query against the real database
 - Use `execute_postgres` for ANY mutating SQL (INSERT, UPDATE, DELETE, DROP, CREATE, ALTER, TRUNCATE)
   — never run mutating SQL directly, always route through execute_postgres for human approval

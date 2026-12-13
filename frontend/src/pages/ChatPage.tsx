@@ -66,7 +66,7 @@ function NoteIcon() {
   return <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" /></svg>;
 }
 
-export default function ChatPage({ subject, title, agentName, agentRole, color, tint, icon, starters }: Props) {
+export default function ChatPage({ subject, agentName, agentRole, color, tint, icon, starters }: Props) {
   const navigate = useNavigate();
   const [sessions, setSessions] = useState<Record<string, SessionData>>({});
   const [activeSession, setActiveSession] = useState<string>("");
@@ -357,8 +357,19 @@ export default function ChatPage({ subject, title, agentName, agentRole, color, 
 
             {/* Workbook panel inline */}
             {workbook?.workbook && (
-              <div style={{ marginTop: 32, borderRadius: 16, border: "1px solid #e0e1d8", background: "#f7f7f2", overflow: "hidden" }}>
-                <WorkbookPanel state={workbook} onHint={handleHint} />
+              <div style={{ marginTop: 32 }}>
+                <WorkbookPanel
+                  state={workbook}
+                  subject={subject}
+                  onSubmitAnswer={(ans) => send(ans)}
+                  onHint={handleHint}
+                  onPrevStep={() => {
+                    if (workbook.current_step > 0)
+                      setWorkbook({ ...workbook, current_step: workbook.current_step - 1 });
+                  }}
+                  onRetry={() => setWorkbook(null)}
+                  onCreateNote={() => send("save workbook results as a note")}
+                />
               </div>
             )}
 
