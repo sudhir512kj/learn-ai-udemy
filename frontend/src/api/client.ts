@@ -84,6 +84,19 @@ export async function getNotes(params: {
   return res.json();
 }
 
+export async function setWorkbookStep(threadId: string, step: number, subject: string): Promise<void> {
+  const res = await fetch(`${BASE}/session/${threadId}/step`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ step, subject }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+}
+
+export async function deleteSession(threadId: string): Promise<void> {
+  await fetch(`${BASE}/session/${threadId}`, { method: "DELETE" });
+}
+
 export async function deleteNote(noteId: string): Promise<void> {
   const res = await fetch(`${BASE}/notes/${noteId}`, { method: "DELETE" });
   if (!res.ok) throw new Error(await res.text());

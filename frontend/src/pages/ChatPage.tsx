@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useNavigate } from "react-router-dom";
 import { v4 as uuidv4 } from "uuid";
 import ChatMessage from "../components/ChatMessage";
@@ -17,10 +18,6 @@ interface Props {
   tint: string;
   icon: React.ReactNode;
   starters: string[];
-}
-
-function isSqlLike(text: string): boolean {
-  return /^\s*(SELECT|INSERT|UPDATE|DELETE|WITH|CREATE|DROP|ALTER)\b/i.test(text);
 }
 
 interface SessionData {
@@ -68,12 +65,15 @@ function NoteIcon() {
 
 export default function ChatPage({ subject, agentName, agentRole, color, tint, icon, starters }: Props) {
   const navigate = useNavigate();
-  const [sessions, setSessions] = useState<Record<string, SessionData>>({});
-  const [activeSession, setActiveSession] = useState<string>("");
+  const [sessions, setSessions] = useLocalStorage<Record<string, SessionData>>(`sessions:${subject}`, {});
+  const [activeSession, setActiveSession] = useLocalStorage<string>(`activeSession:${subject}`, "");
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [renamingSession, setRenamingSession] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [sessionDropdownOpen, setSessionDropdownOpen] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -103,7 +103,38 @@ export default function ChatPage({ subject, agentName, agentRole, color, tint, i
     setActiveSession(name);
   }
 
-  useEffect(() => { createSession(); }, []);
+  function deleteSession(name: string) {
+    const tid = sessions[name]?.threadId;
+    if (tid) api.deleteSession(tid).catch(() => {});
+    setSessions((prev) => {
+      const next = { ...prev };
+      delete next[name];
+      const remaining = Object.keys(next);
+      if (activeSession === name) setActiveSession(remaining[0] ?? "");
+      return next;
+    });
+  }
+
+  function renameSession(oldName: string, newName: string) {
+    const trimmed = newName.trim();
+    if (!trimmed || trimmed === oldName || sessions[trimmed]) return;
+    setSessions((prev) => {
+      const next: Record<string, SessionData> = {};
+      for (const [k, v] of Object.entries(prev)) next[k === oldName ? trimmed : k] = v;
+      return next;
+    });
+    if (activeSession === oldName) setActiveSession(trimmed);
+  }
+
+  useEffect(() => {
+    // Only create a session on mount if none exist yet
+    if (Object.keys(sessions).length === 0) {
+      createSession();
+    } else if (!activeSession || !sessions[activeSession]) {
+      // Restore to first existing session if active is stale
+      setActiveSession(Object.keys(sessions)[0]);
+    }
+  }, []);
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, loading]);
 
   async function refreshWorkbook(tid: string) {
@@ -121,22 +152,33 @@ export default function ChatPage({ subject, agentName, agentRole, color, tint, i
     setInput("");
     setLoading(true);
     try {
-      let res;
-      const hasWorkbook = workbook?.workbook != null;
-      const stepDone = hasWorkbook && workbook!.current_step >= workbook!.workbook!.steps.length;
-      if (subject === "dbms" && hasWorkbook && !stepDone && isSqlLike(text)) {
-        res = await api.dbmsEvaluate(threadId, text);
-      } else if (subject === "networking" && hasWorkbook && !stepDone && text.trim().length > 20 && !text.endsWith("?")) {
-        res = await api.networkingEvaluate(threadId, text);
-      } else if (subject === "dbms") {
-        res = await api.dbmsChat(threadId, text);
-      } else {
-        res = await api.networkingChat(threadId, text);
-      }
+      const res = subject === "dbms"
+        ? await api.dbmsChat(threadId, text)
+        : await api.networkingChat(threadId, text);
       addMessage("assistant", res.response);
       if (res.pending_sql) setPendingSql(res.pending_sql);
+      // Refresh if workbook advanced (chat may have routed to evaluate internally)
       if (res.workbook_advanced || res.workbook_complete) await refreshWorkbook(threadId);
-      if (!hasWorkbook) await refreshWorkbook(threadId);
+      else await refreshWorkbook(threadId);
+    } catch (e: any) {
+      addMessage("assistant", `⚠️ Error: ${e.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function submitWorkbookAnswer(answer: string) {
+    if (!answer.trim() || !threadId || loading) return;
+    addMessage("user", answer);
+    setLoading(true);
+    try {
+      const res = subject === "dbms"
+        ? await api.dbmsEvaluate(threadId, answer)
+        : await api.networkingEvaluate(threadId, answer);
+      addMessage("assistant", res.response);
+      if (res.pending_sql) setPendingSql(res.pending_sql);
+      // Always refresh — step advances on correct, attempts/hints update on incorrect
+      await refreshWorkbook(threadId);
     } catch (e: any) {
       addMessage("assistant", `⚠️ Error: ${e.message}`);
     } finally {
@@ -220,14 +262,45 @@ export default function ChatPage({ subject, agentName, agentRole, color, tint, i
           </div>
           <div style={{ overflowY: "auto", display: "flex", flexDirection: "column", gap: 2 }}>
             {sessionNames.map((name) => (
-              <button
+              <div
                 key={name}
-                onClick={() => { setActiveSession(name); setSidebarOpen(false); }}
-                style={{ width: "100%", borderRadius: 8, border: "none", padding: "10px 12px", textAlign: "left", background: activeSession === name ? "white" : "transparent", boxShadow: activeSession === name ? "0 1px 3px rgba(35,49,40,.08)" : "none", cursor: "pointer", transition: "background 140ms ease" }}
+                className="session-row"
+                style={{ position: "relative", borderRadius: 8, background: activeSession === name ? "white" : "transparent", boxShadow: activeSession === name ? "0 1px 3px rgba(35,49,40,.08)" : "none", transition: "background 140ms ease" }}
               >
-                <div style={{ fontSize: 13, fontWeight: 500, color: "#374239", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</div>
-                <div style={{ marginTop: 2, fontSize: 10, color: "#8b918c" }}>{agentName} · Just now</div>
-              </button>
+                {renamingSession === name ? (
+                  <input
+                    autoFocus
+                    value={renameValue}
+                    onChange={(e) => setRenameValue(e.target.value)}
+                    onBlur={() => { renameSession(name, renameValue); setRenamingSession(null); }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") { renameSession(name, renameValue); setRenamingSession(null); }
+                      if (e.key === "Escape") setRenamingSession(null);
+                    }}
+                    style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid #b8c9be", background: "white", fontSize: 13, fontWeight: 500, color: "#374239", outline: "none" }}
+                  />
+                ) : (
+                  <button
+                    onClick={() => { setActiveSession(name); setSidebarOpen(false); }}
+                    onDoubleClick={() => { setRenamingSession(name); setRenameValue(name); }}
+                    style={{ width: "100%", borderRadius: 8, border: "none", padding: "10px 36px 10px 12px", textAlign: "left", background: "transparent", cursor: "pointer" }}
+                  >
+                    <div style={{ fontSize: 13, fontWeight: 500, color: "#374239", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</div>
+                    <div style={{ marginTop: 2, fontSize: 10, color: "#8b918c" }}>{agentName} · {sessions[name]?.messages.length ?? 0} messages</div>
+                  </button>
+                )}
+                {/* Delete button — always visible, muted until hover */}
+                {renamingSession !== name && (
+                  <button
+                    className="session-delete-btn"
+                    onClick={(e) => { e.stopPropagation(); deleteSession(name); }}
+                    title="Delete session"
+                    style={{ position: "absolute", top: "50%", right: 6, transform: "translateY(-50%)", width: 24, height: 24, borderRadius: 6, border: "none", background: "transparent", color: "#b0b8b2", display: "grid", placeItems: "center", transition: "background 140ms ease, color 140ms ease", flexShrink: 0 }}
+                  >
+                    <XIcon size={11} />
+                  </button>
+                )}
+              </div>
             ))}
           </div>
         </div>
@@ -263,14 +336,43 @@ export default function ChatPage({ subject, agentName, agentRole, color, tint, i
             </div>
           </div>
 
-          {/* Session selector */}
-          <select
-            value={activeSession}
-            onChange={(e) => setActiveSession(e.target.value)}
-            style={{ padding: "6px 10px", borderRadius: 8, border: "1px solid #dedfd7", background: "white", color: "#374239", fontSize: 12, fontWeight: 500, cursor: "pointer", boxShadow: "0 1px 2px rgba(35,49,40,.04)" }}
-          >
-            {sessionNames.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
+          {/* Session selector with delete */}
+          <div style={{ position: "relative" }}>
+            <button
+              onClick={() => setSessionDropdownOpen((o) => !o)}
+              style={{ display: "flex", alignItems: "center", gap: 6, height: 36, padding: "0 12px", borderRadius: 8, border: "1px solid #dedfd7", background: "white", color: "#374239", fontSize: 12, fontWeight: 500, cursor: "pointer", boxShadow: "0 1px 2px rgba(35,49,40,.04)", maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+            >
+              {activeSession || "Sessions"}
+              <svg width={10} height={10} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, marginLeft: 2 }}><path d="m6 9 6 6 6-6" /></svg>
+            </button>
+            {sessionDropdownOpen && (
+              <>
+                <button style={{ position: "fixed", inset: 0, zIndex: 49, background: "transparent", border: "none" }} onClick={() => setSessionDropdownOpen(false)} />
+                <div className="dropdown" style={{ position: "absolute", top: "calc(100% + 6px)", right: 0, zIndex: 50, minWidth: 200, padding: "6px" }}>
+                  {sessionNames.map((name) => (
+                    <div key={name} style={{ display: "flex", alignItems: "center", gap: 4, borderRadius: 8, background: activeSession === name ? "#eef3ee" : "transparent" }}>
+                      <button
+                        onClick={() => { setActiveSession(name); setSessionDropdownOpen(false); }}
+                        style={{ flex: 1, textAlign: "left", background: "none", border: "none", padding: "8px 10px", fontSize: 13, fontWeight: activeSession === name ? 600 : 400, color: "#374239", cursor: "pointer", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                      >
+                        {name}
+                        <span style={{ marginLeft: 6, fontSize: 10, color: "#9ba49d", fontWeight: 400 }}>{sessions[name]?.messages.length ?? 0} msg</span>
+                      </button>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); deleteSession(name); setSessionDropdownOpen(false); }}
+                        title="Delete session"
+                        style={{ flexShrink: 0, width: 26, height: 26, borderRadius: 6, border: "none", background: "transparent", color: "#b0b8b2", display: "grid", placeItems: "center", cursor: "pointer", marginRight: 4, transition: "background 140ms, color 140ms" }}
+                        onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "#fee2e2"; (e.currentTarget as HTMLButtonElement).style.color = "#dc2626"; }}
+                        onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "transparent"; (e.currentTarget as HTMLButtonElement).style.color = "#b0b8b2"; }}
+                      >
+                        <XIcon size={11} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
 
           <button
             onClick={createSession}
@@ -361,11 +463,17 @@ export default function ChatPage({ subject, agentName, agentRole, color, tint, i
                 <WorkbookPanel
                   state={workbook}
                   subject={subject}
-                  onSubmitAnswer={(ans) => send(ans)}
+                  onSubmitAnswer={submitWorkbookAnswer}
                   onHint={handleHint}
-                  onPrevStep={() => {
-                    if (workbook.current_step > 0)
-                      setWorkbook({ ...workbook, current_step: workbook.current_step - 1 });
+                  onPrevStep={async () => {
+                    if (!threadId || workbook.current_step <= 0) return;
+                    await api.setWorkbookStep(threadId, workbook.current_step - 1, subject);
+                    await refreshWorkbook(threadId);
+                  }}
+                  onNextStep={async () => {
+                    if (!threadId) return;
+                    await api.setWorkbookStep(threadId, workbook.current_step + 1, subject);
+                    await refreshWorkbook(threadId);
                   }}
                   onRetry={() => setWorkbook(null)}
                   onCreateNote={() => send("save workbook results as a note")}

@@ -298,3 +298,7 @@ input, textarea, select { font-family: inherit; }
 }
 .send-btn:disabled { background: #c7ccc7; }
 .send-btn:not(:disabled):hover { background: #263e33; }
+
+/* ── Session row ─────────────────────────────────────────────────────────────── */
+.session-delete-btn:hover { background: #fee2e2 !important; color: #dc2626 !important; }
+

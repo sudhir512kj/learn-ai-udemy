@@ -7,6 +7,7 @@ interface Props {
   onSubmitAnswer: (answer: string) => void;
   onHint: () => void;
   onPrevStep: () => void;
+  onNextStep: () => void;
   onRetry: () => void;
   onCreateNote: () => void;
 }
@@ -33,7 +34,7 @@ function ArrowRightIcon() {
   );
 }
 
-export default function WorkbookPanel({ state, subject, onSubmitAnswer, onHint, onPrevStep, onRetry, onCreateNote }: Props) {
+export default function WorkbookPanel({ state, subject, onSubmitAnswer, onHint, onPrevStep, onNextStep, onRetry, onCreateNote }: Props) {
   const [answer, setAnswer] = useState("");
   const [hintOpen, setHintOpen] = useState(false);
 
@@ -152,7 +153,13 @@ export default function WorkbookPanel({ state, subject, onSubmitAnswer, onHint, 
 
   function handleSubmit() {
     if (!answer.trim()) return;
-    onSubmitAnswer(answer);
+    onSubmitAnswer(answer); // evaluate for feedback + advance
+    setAnswer("");
+    setHintOpen(false);
+  }
+
+  function handleSkip() {
+    onNextStep(); // advance without submitting
     setAnswer("");
     setHintOpen(false);
   }
@@ -258,13 +265,23 @@ export default function WorkbookPanel({ state, subject, onSubmitAnswer, onHint, 
         >
           Previous step
         </button>
-        <button
-          onClick={handleSubmit}
-          disabled={!answer.trim()}
-          style={{ display: "flex", alignItems: "center", gap: 8, height: 40, padding: "0 20px", borderRadius: 10, border: "none", background: answer.trim() ? "#2d493b" : "#c7ccc7", color: "white", fontSize: 13, fontWeight: 600, transition: "background 140ms ease" }}
-        >
-          Save &amp; continue <ArrowRightIcon />
-        </button>
+        <div style={{ display: "flex", gap: 8 }}>
+          {!answer.trim() && current_step < total - 1 && (
+            <button
+              onClick={handleSkip}
+              style={{ display: "flex", alignItems: "center", gap: 6, height: 40, padding: "0 16px", borderRadius: 10, border: "1px solid #dde0d8", background: "white", color: "#6b7870", fontSize: 13, fontWeight: 500 }}
+            >
+              Skip <ArrowRightIcon />
+            </button>
+          )}
+          <button
+            onClick={handleSubmit}
+            disabled={!answer.trim()}
+            style={{ display: "flex", alignItems: "center", gap: 8, height: 40, padding: "0 20px", borderRadius: 10, border: "none", background: answer.trim() ? "#2d493b" : "#c7ccc7", color: "white", fontSize: 13, fontWeight: 600, transition: "background 140ms ease" }}
+          >
+            Save &amp; continue <ArrowRightIcon />
+          </button>
+        </div>
       </div>
     </div>
   );
