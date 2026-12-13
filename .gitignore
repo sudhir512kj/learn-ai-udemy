@@ -42,3 +42,9 @@ docker-compose.override.yml
 
 # macOS
 .DS_Store
+
+# Screenshots and design exports
+*.png
+*.zip
+code.zip
+figma_export/

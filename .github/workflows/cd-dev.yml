@@ -36,6 +36,7 @@ jobs:
       - name: Verify app imports cleanly
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
           PYTHONPATH: .
         run: |
           python -c "
@@ -44,8 +45,19 @@ jobs:
           import apps.dbms_assistant.config
           import apps.dbms_assistant.routing
           import apps.dbms_assistant.evaluator
+          import apps.networking_assistant.config
+          import apps.networking_assistant.routing
+          import apps.networking_assistant.evaluator
+          import apps.shared.study_tools
+          import apps.api.main
           print('All modules import cleanly')
           "
+
+      - name: Build frontend
+        run: |
+          npm ci
+          npm run build
+        working-directory: frontend
 
       - name: Notify dev deployment
         run: |

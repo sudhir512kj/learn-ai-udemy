@@ -210,7 +210,7 @@ learn-ai-udemy/
 | Subnet Calculator | Networking | Pure Python CIDR calculation — network, broadcast, hosts, subnet splitting |
 | Alternative Approaches | DBMS | Shows subquery vs JOIN vs CTE alternatives after a correct answer |
 | Schema Diagram | DBMS | Text-based ERD from CREATE TABLE SQL |
-| Flashcards | Both | 5 term→definition cards with stacked-card carousel, drag-to-swipe, 3D flip |
+| Flashcards | Both | 5 term→definition cards with 2-column CSS grid, dynamic height (CSS grid stacking), 3D flip on click, progress bar |
 | Learning Progress | Both | Personalized summary of mastered concepts and weak areas at workbook completion |
 | Conversation Memory | Both | LangGraph MemorySaver maintains context per session thread |
 | Multi-Session | Both | Multiple independent named sessions per browser tab with dropdown switcher |

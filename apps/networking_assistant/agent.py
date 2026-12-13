@@ -8,7 +8,7 @@ from apps.networking_assistant.tools import (
     simulate_subnet_calculation,
     create_networking_workbook,
 )
-from apps.shared.study_tools import generate_quiz, generate_flashcards
+from apps.shared.study_tools import generate_quiz, generate_flashcards, save_note
 from apps.shared.agent_builder import (
     invoke_agent as _invoke_agent,
 )
@@ -19,6 +19,7 @@ _TOOLS = (
     create_networking_workbook,
     generate_quiz,
     generate_flashcards,
+    save_note,
 )
 
 

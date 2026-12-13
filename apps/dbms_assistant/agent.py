@@ -15,7 +15,7 @@ from apps.dbms_assistant.tools import (
     execute_postgres,
     PENDING_APPROVAL_PREFIX,
 )
-from apps.shared.study_tools import generate_quiz, generate_flashcards
+from apps.shared.study_tools import generate_quiz, generate_flashcards, save_note
 from apps.shared.agent_builder import (
     invoke_agent as _invoke_agent,
     notify_agent_approval as _notify_agent_approval,
@@ -33,6 +33,7 @@ _TOOLS = (
     generate_flashcards,
     query_postgres,
     execute_postgres,
+    save_note,
 )
 
 

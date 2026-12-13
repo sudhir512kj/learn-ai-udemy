@@ -38,6 +38,17 @@ class _SessionProxy:
     def __contains__(self, key):
         return session_store.get(self._tid, key) is not None
 
+    def __getattr__(self, key):
+        if key.startswith("_"):
+            raise AttributeError(key)
+        return session_store.get(self._tid, key)
+
+    def __setattr__(self, key, value):
+        if key.startswith("_"):
+            object.__setattr__(self, key, value)
+        else:
+            session_store.set(self._tid, key, value)
+
     def __delitem__(self, key):
         session_store.delete(self._tid, key)
 
