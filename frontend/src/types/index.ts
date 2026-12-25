@@ -37,6 +37,37 @@ export interface ChatResponse {
   pending_sql?: string | null;
   workbook_advanced?: boolean;
   workbook_complete?: boolean;
+  xp_gained?: number;
+  new_badges?: Badge[];
+  total_xp?: number;
+  level?: number;
+}
+
+export interface Badge {
+  id: string;
+  name: string;
+  icon: string;
+  description: string;
+  earned_at: string;
+}
+
+export interface Progress {
+  xp: number;
+  level: number;
+  badges: Badge[];
+  topic_scores: Record<string, number>;
+  workbooks_done: number;
+  steps_correct: number;
+  steps_total: number;
+}
+
+export interface EngagementScenario {
+  id: string;
+  title: string;
+  role?: string;
+  topic?: string;
+  subject: string;
+  agent_position?: string;
 }
 
 export type Subject = "dbms" | "networking";

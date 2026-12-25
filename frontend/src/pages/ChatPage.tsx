@@ -6,8 +6,11 @@ import ChatMessage from "../components/ChatMessage";
 import WorkbookPanel from "../components/WorkbookPanel";
 import SqlApprovalBanner from "../components/SqlApprovalBanner";
 import NotesSidebar from "../components/NotesSidebar";
+import XpBar from "../components/XpBar";
+import BadgeToast from "../components/BadgeToast";
+import EngagementPicker from "../components/EngagementPicker";
 import * as api from "../api/client";
-import type { Message, WorkbookState, Subject } from "../types";
+import type { Message, WorkbookState, Subject, Badge, Progress } from "../types";
 
 interface Props {
   subject: Subject;
@@ -74,6 +77,10 @@ export default function ChatPage({ subject, agentName, agentRole, color, tint, i
   const [renamingSession, setRenamingSession] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [sessionDropdownOpen, setSessionDropdownOpen] = useState(false);
+  const [pendingBadges, setPendingBadges] = useState<Badge[]>([]);
+  const [progress, setProgress] = useState<Progress | null>(null);
+  const [engagementOpen, setEngagementOpen] = useState(false);
+  const [engagementMode, setEngagementMode] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -143,10 +150,18 @@ export default function ChatPage({ subject, agentName, agentRole, color, tint, i
     }
   }, [sessions]);
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, loading]);
+  useEffect(() => { if (threadId) refreshProgress(threadId); }, [threadId]);
 
   async function refreshWorkbook(tid: string) {
     const wb = subject === "dbms" ? await api.getDbmsWorkbook(tid) : await api.getNetworkingWorkbook(tid);
     setWorkbook(wb);
+  }
+
+  async function refreshProgress(tid: string) {
+    try {
+      const p = await api.getProgress(tid);
+      setProgress(p);
+    } catch { /* non-critical */ }
   }
 
   function addMessage(role: "user" | "assistant", content: string) {
@@ -184,8 +199,10 @@ export default function ChatPage({ subject, agentName, agentRole, color, tint, i
         : await api.networkingEvaluate(threadId, answer);
       addMessage("assistant", res.response);
       if (res.pending_sql) setPendingSql(res.pending_sql);
+      if (res.new_badges && res.new_badges.length > 0) setPendingBadges(res.new_badges);
       // Always refresh — step advances on correct, attempts/hints update on incorrect
       await refreshWorkbook(threadId);
+      await refreshProgress(threadId);
     } catch (e: any) {
       addMessage("assistant", `⚠️ Error: ${e.message}`);
     } finally {
@@ -206,6 +223,28 @@ export default function ChatPage({ subject, agentName, agentRole, color, tint, i
     addMessage("assistant", "🚫 SQL execution rejected.");
   }
   async function handleHint() { await send("give me a hint"); }
+
+  async function handleEngagement(mode: "roleplay" | "debate", id: string) {
+    setEngagementOpen(false);
+    if (!threadId || loading) return;
+    setLoading(true);
+    try {
+      const res = mode === "roleplay"
+        ? await api.startRoleplay(threadId, id)
+        : await api.startDebate(threadId, id);
+      addMessage("assistant", res.response);
+      setEngagementMode(`${mode}:${id}`);
+    } catch (e: any) {
+      addMessage("assistant", `⚠️ Error: ${e.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleEndEngagement() {
+    if (threadId) await api.endEngagement(threadId).catch(() => {});
+    setEngagementMode(null);
+  }
 
   const sessionNames = Object.keys(sessions);
 
@@ -395,6 +434,15 @@ export default function ChatPage({ subject, agentName, agentRole, color, tint, i
           >
             <NoteIcon /> Notes
           </button>
+
+          {/* Engagement mode button */}
+          <button
+            onClick={() => setEngagementOpen(true)}
+            title="Roleplay or Debate mode"
+            style={{ display: "flex", alignItems: "center", gap: 6, height: 36, padding: "0 14px", borderRadius: 8, border: "1px solid #dedfd7", background: engagementMode ? "#2d493b" : "white", color: engagementMode ? "white" : "#374239", fontSize: 12, fontWeight: 600, boxShadow: "0 1px 2px rgba(35,49,40,.04)", whiteSpace: "nowrap", transition: "background 160ms ease, color 160ms ease" }}
+          >
+            {engagementMode?.startsWith("roleplay") ? "🏗️" : engagementMode?.startsWith("debate") ? "⚔️" : "🎮"} {engagementMode ? "Active" : "Challenge"}
+          </button>
         </header>
 
         {/* Workspace tabs */}
@@ -414,7 +462,7 @@ export default function ChatPage({ subject, agentName, agentRole, color, tint, i
           <div style={{ maxWidth: 780, margin: "0 auto", padding: "40px 24px 40px" }}>
 
             {/* Agent intro */}
-            <div style={{ display: "flex", alignItems: "center", gap: 16, borderBottom: "1px solid #e4e4dc", paddingBottom: 28, marginBottom: 40 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 16, borderBottom: "1px solid #e4e4dc", paddingBottom: 28, marginBottom: 24 }}>
               <span style={{ height: 48, width: 48, borderRadius: 15, display: "grid", placeItems: "center", color, background: tint, flexShrink: 0 }}>
                 {icon}
               </span>
@@ -425,6 +473,23 @@ export default function ChatPage({ subject, agentName, agentRole, color, tint, i
                 </h1>
               </div>
             </div>
+
+            {/* XP bar */}
+            {progress && (
+              <div style={{ marginBottom: 28 }}>
+                <XpBar progress={progress} compact />
+              </div>
+            )}
+
+            {/* Engagement mode banner */}
+            {engagementMode && (
+              <div style={{ marginBottom: 20, padding: "10px 16px", borderRadius: 10, background: "#2d493b", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <span style={{ fontSize: 12, fontWeight: 600, color: "#d4e8dc" }}>
+                  {engagementMode.startsWith("roleplay") ? "🏗️ Roleplay mode active" : "⚔️ Debate mode active"}
+                </span>
+                <button onClick={handleEndEngagement} style={{ background: "none", border: "1px solid rgba(255,255,255,.2)", borderRadius: 6, color: "#9ecfb4", fontSize: 11, fontWeight: 600, padding: "3px 10px", cursor: "pointer" }}>End</button>
+              </div>
+            )}
 
             {/* Starters */}
             {messages.length === 0 && (
@@ -528,6 +593,20 @@ export default function ChatPage({ subject, agentName, agentRole, color, tint, i
       {/* Notes panel */}
       {notesOpen && threadId && (
         <NotesSidebar threadId={threadId} subject={subject} onClose={() => setNotesOpen(false)} />
+      )}
+
+      {/* Badge toast */}
+      {pendingBadges.length > 0 && (
+        <BadgeToast badges={pendingBadges} onDone={() => setPendingBadges([])} />
+      )}
+
+      {/* Engagement picker */}
+      {engagementOpen && (
+        <EngagementPicker
+          subject={subject}
+          onSelect={handleEngagement}
+          onClose={() => setEngagementOpen(false)}
+        />
       )}
     </div>
   );

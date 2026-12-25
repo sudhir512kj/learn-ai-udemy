@@ -93,6 +93,46 @@ export async function setWorkbookStep(threadId: string, step: number, subject: s
   if (!res.ok) throw new Error(await res.text());
 }
 
+export async function getProgress(threadId: string) {
+  const res = await fetch(`${BASE}/progress/${threadId}`);
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function listEngagementScenarios() {
+  const res = await fetch(`${BASE}/engagement/scenarios`);
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function startRoleplay(threadId: string, scenarioId: string) {
+  const res = await fetch(`${BASE}/engagement/roleplay`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ thread_id: threadId, scenario_id: scenarioId }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function startDebate(threadId: string, topicId: string) {
+  const res = await fetch(`${BASE}/engagement/debate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ thread_id: threadId, scenario_id: topicId }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function endEngagement(threadId: string) {
+  await fetch(`${BASE}/engagement/end`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ thread_id: threadId, message: "" }),
+  });
+}
+
 export async function deleteSession(threadId: string): Promise<void> {
   await fetch(`${BASE}/session/${threadId}`, { method: "DELETE" });
 }

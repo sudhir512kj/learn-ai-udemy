@@ -9,6 +9,7 @@ from apps.networking_assistant.tools import (
     create_networking_workbook,
 )
 from apps.shared.study_tools import generate_quiz, generate_flashcards, save_note
+from apps.shared.analogy_tool import map_to_real_world
 from apps.shared.agent_builder import (
     invoke_agent as _invoke_agent,
 )
@@ -20,6 +21,7 @@ _TOOLS = (
     generate_quiz,
     generate_flashcards,
     save_note,
+    map_to_real_world,
 )
 
 

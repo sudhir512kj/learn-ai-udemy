@@ -38,19 +38,16 @@ def invoke_agent(
 ) -> tuple[str, str | None]:
     """
     Invoke the agent and return (response_text, pending_sql_or_None).
-
-    Snapshots message count before invocation so only new ToolMessages are
-    scanned for the pending-approval sentinel — prevents stale re-detection.
-
-    Args:
-        user_message:            The user's input.
-        thread_id:               LangGraph MemorySaver thread identifier.
-        system_prompt:           Passed through to build_agent (cache key).
-        tools:                   Passed through to build_agent (cache key).
-        pending_approval_prefix: Sentinel prefix to detect human-approval requests.
-                                 Pass "" if the agent has no approval flow.
+    Injects engagement mode (roleplay/debate) system prompt if active.
     """
-    agent = build_agent(system_prompt, tools)
+    # Inject engagement mode prompt if active
+    try:
+        from apps.shared.engagement import get_engagement_system_prompt
+        effective_prompt = get_engagement_system_prompt(thread_id, system_prompt)
+    except Exception:
+        effective_prompt = system_prompt
+
+    agent = build_agent(effective_prompt, tools)
     config = {"configurable": {"thread_id": thread_id}}
 
     before = agent.get_state(config)
