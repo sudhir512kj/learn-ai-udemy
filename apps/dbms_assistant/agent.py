@@ -16,6 +16,7 @@ from apps.dbms_assistant.tools import (
     PENDING_APPROVAL_PREFIX,
 )
 from apps.shared.study_tools import generate_quiz, generate_flashcards, save_note
+from apps.shared.analogy_tool import map_to_real_world
 from apps.shared.agent_builder import (
     invoke_agent as _invoke_agent,
     notify_agent_approval as _notify_agent_approval,
@@ -34,6 +35,7 @@ _TOOLS = (
     query_postgres,
     execute_postgres,
     save_note,
+    map_to_real_world,
 )
 
 

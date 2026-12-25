@@ -61,6 +61,10 @@ class ChatResponse(BaseModel):
     pending_sql: str | None = None
     workbook_advanced: bool = False
     workbook_complete: bool = False
+    xp_gained: int = 0
+    new_badges: list = []
+    total_xp: int = 0
+    level: int = 1
 
 
 class EvalRequest(BaseModel):
@@ -198,7 +202,20 @@ def dbms_evaluate(req: EvalRequest):
         workbook_advanced = True
         workbook_complete = new_step >= total_steps
 
-        if eval_result.get("status") == "correct":
+        # Award XP
+        from apps.shared.progress import award_xp
+        xp_event = "step_correct" if eval_result.get("status") == "correct" else "step_incorrect"
+        xp_result = award_xp(req.thread_id, "dbms", xp_event, {
+            "hints_used": state.get("hint_level", 0),
+            "topic": workbook.get("topic", ""),
+        })
+        if workbook_complete:
+            all_correct = all(r.get("correct") for r in results)
+            award_xp(req.thread_id, "dbms", "workbook_complete", {
+                "topic": workbook.get("topic", ""),
+                "avg_score": 100 if all_correct else 50,
+                "all_correct": all_correct,
+            })
             plan = analyze_query_plan(req.thread_id, req.answer)
             if plan.get("status") == "ok":
                 agent_message += f"\n\nQuery plan interpretation: {plan['interpretation']}"
@@ -221,6 +238,10 @@ def dbms_evaluate(req: EvalRequest):
             pending_sql=pending_sql,
             workbook_advanced=workbook_advanced,
             workbook_complete=workbook_complete,
+            xp_gained=xp_result.get("xp_gained", 0),
+            new_badges=xp_result.get("new_badges", []),
+            total_xp=xp_result.get("total_xp", 0),
+            level=xp_result.get("level", 1),
         )
 
     except Exception as e:
@@ -366,6 +387,22 @@ def networking_evaluate(req: EvalRequest):
         workbook_advanced = True
         workbook_complete = new_step >= total_steps
 
+        # Award XP
+        from apps.shared.progress import award_xp
+        xp_event = "step_correct" if eval_result.get("status") == "correct" else "step_incorrect"
+        xp_result = award_xp(req.thread_id, "networking", xp_event, {
+            "hints_used": state.get("net_hint_level", 0),
+            "topic": state.get("net_active_workbook", {}).get("topic", ""),
+        })
+        if workbook_complete:
+            net_results = session_store.get(req.thread_id, "net_step_results") or []
+            all_correct = all(r.get("correct") for r in net_results)
+            award_xp(req.thread_id, "networking", "workbook_complete", {
+                "topic": state.get("net_active_workbook", {}).get("topic", ""),
+                "avg_score": sum(r.get("score", 0) for r in net_results) // max(len(net_results), 1),
+                "all_correct": all_correct,
+            })
+
         response, _ = invoke_networking_agent(req.thread_id, agent_message)
 
         if workbook_complete:
@@ -377,6 +414,10 @@ def networking_evaluate(req: EvalRequest):
             response=response,
             workbook_advanced=workbook_advanced,
             workbook_complete=workbook_complete,
+            xp_gained=xp_result.get("xp_gained", 0),
+            new_badges=xp_result.get("new_badges", []),
+            total_xp=xp_result.get("total_xp", 0),
+            level=xp_result.get("level", 1),
         )
 
     except Exception as e:
@@ -400,6 +441,104 @@ def get_networking_workbook(thread_id: str):
         "hint_level": state.get("net_hint_level", 0),
         "attempts": state.get("net_attempts", 0),
         "step_results": state.get("net_step_results", []),
+    }
+
+
+# ── Progress / XP / Badges ────────────────────────────────────────────────────
+
+@app.get("/api/progress/{thread_id}")
+def get_progress(thread_id: str):
+    from apps.shared.progress import get_progress as _get_progress
+    return _get_progress(thread_id)
+
+
+# ── Engagement (Roleplay + Debate) ────────────────────────────────────────────
+
+class EngagementRequest(BaseModel):
+    thread_id: str
+    scenario_id: str
+
+
+@app.post("/api/engagement/roleplay")
+def start_roleplay_endpoint(req: EngagementRequest):
+    try:
+        from apps.shared.engagement import start_roleplay as _start_roleplay
+        scenario = _start_roleplay(req.thread_id, req.scenario_id)
+        if "error" in scenario:
+            raise HTTPException(status_code=404, detail=scenario["error"])
+        subject = scenario["subject"]
+        opening = (
+            f"I'm your {scenario['role']} for this challenge.\n\n"
+            f"**{scenario['title']}**\n\n"
+            f"{scenario['constraint']}\n\n"
+            "Take your time to think through the design. Ask me clarifying questions if needed."
+        )
+        if subject == "dbms":
+            response, _ = invoke_dbms_agent(req.thread_id, opening)
+        else:
+            response, _ = invoke_networking_agent(req.thread_id, opening)
+        return {
+            "response": response,
+            "mode": "roleplay",
+            "scenario_id": req.scenario_id,
+            "title": scenario["title"],
+            "role": scenario["role"],
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/engagement/debate")
+def start_debate_endpoint(req: EngagementRequest):
+    try:
+        from apps.shared.engagement import start_debate as _start_debate
+        topic = _start_debate(req.thread_id, req.scenario_id)
+        if "error" in topic:
+            raise HTTPException(status_code=404, detail=topic["error"])
+        subject = topic["subject"]
+        opening = topic["opening"]
+        if subject == "dbms":
+            response, _ = invoke_dbms_agent(req.thread_id, opening)
+        else:
+            response, _ = invoke_networking_agent(req.thread_id, opening)
+        return {
+            "response": response,
+            "mode": "debate",
+            "topic_id": req.scenario_id,
+            "title": topic["title"],
+            "agent_position": topic["agent_position"],
+            "student_position": topic["student_position"],
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/engagement/end")
+def end_engagement_endpoint(req: ChatRequest):
+    from apps.shared.engagement import end_engagement as _end
+    _end(req.thread_id)
+    return {"ok": True}
+
+
+@app.get("/api/engagement/scenarios")
+def list_scenarios():
+    from apps.shared.engagement import ROLEPLAY_SCENARIOS, DEBATE_TOPICS
+    return {
+        "roleplay": [
+            {"id": k, "title": v["title"], "role": v["role"], "subject": v["subject"]}
+            for k, v in ROLEPLAY_SCENARIOS.items()
+        ],
+        "debate": [
+            {
+                "id": k, "title": v["title"], "topic": v["topic"],
+                "subject": v["subject"], "agent_position": v["agent_position"],
+            }
+            for k, v in DEBATE_TOPICS.items()
+        ],
     }
 
 
